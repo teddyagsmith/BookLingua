@@ -60,6 +60,20 @@ test('the whitespace and apostrophe corruptions that shipped are caught in the d
   assert.ok(straight.some(failure => failure.code === 'ASCII_APOSTROPHE'))
 })
 
+test('French accepts required no-break punctuation spaces but rejects plain ones', () => {
+  const frenchExpectation = { ...expectation, language: 'fr' }
+  const valid = checkDeliveredDocx(
+    inspectDeliveredDocx(docx({ text: 'Bonjour\u202f! Oui\u202f; vraiment\u202f? Voici\u00a0: «\u00a0texte\u00a0»' })),
+    frenchExpectation,
+  )
+  assert.ok(!valid.some(failure => failure.code === 'SPACED_PUNCTUATION'))
+  const invalid = checkDeliveredDocx(
+    inspectDeliveredDocx(docx({ text: 'Bonjour ! Voici : du texte' })),
+    frenchExpectation,
+  )
+  assert.ok(invalid.some(failure => failure.code === 'SPACED_PUNCTUATION'))
+})
+
 test('empty text elements between populated runs hard-fail',()=>{
   const broken=docx({text:'links'})
   const zip:any=new AdmZip(broken),xml=zip.getEntry('word/document.xml').getData().toString('utf8')
