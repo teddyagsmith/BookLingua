@@ -111,6 +111,21 @@ const CORRUPTION = [
   { code: 'ASCII_APOSTROPHE', pattern: /[A-Za-zÀ-ÿ]'[A-Za-zÀ-ÿ]/g, describe: 'straight apostrophe between letters' },
 ]
 
+/**
+ * French has mandatory non-breaking spaces before high punctuation. Keep the
+ * ordinary-space failure, but express the exception rather than relying on a
+ * generic ASCII-space regex to happen not to match U+00A0/U+202F.
+ */
+function corruptionChecks(language: string) {
+  if (language === 'fr') {
+    return [
+      { code: 'SPACED_PUNCTUATION', pattern: / [.,;:!?](?!\d)/g, describe: 'plain space before punctuation (French requires a no-break space)' },
+      ...CORRUPTION.slice(1),
+    ]
+  }
+  return CORRUPTION
+}
+
 export interface ContractFailure { code: string; detail: string; severity?: 'warning' }
 
 function escapePattern(value:string):string{return value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}
@@ -166,7 +181,7 @@ export function checkDeliveredDocx(facts: DocxFacts, expectation: DeliveryExpect
       failures.push({ code: 'EMPHASIS_COUNT', detail: `expected about ${expected} ${kind} runs, delivered ${actual}` })
     }
   }
-  for (const check of CORRUPTION) {
+  for (const check of corruptionChecks(expectation.language)) {
     const matches = facts.text.match(check.pattern)
     if (matches?.length) {
       failures.push({ code: check.code, detail: `${matches.length} instances of ${check.describe}, first at "${matches[0].trim()}"` })

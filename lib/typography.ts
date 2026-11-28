@@ -14,7 +14,9 @@ export interface QuoteStyle { open: string; close: string }
 
 /** Book-publishing convention per language. */
 export const QUOTE_STYLES: Record<string, QuoteStyle> = {
-  fr: { open: '« ', close: ' »' },
+  // French guillemets take a regular no-break space. Narrow no-break spaces are
+  // reserved for the high punctuation marks below.
+  fr: { open: '« ', close: ' »' },
   de: { open: '„', close: '“' },
   'es-es': { open: '«', close: '»' },
   'es-419': { open: '“', close: '”' },
@@ -82,8 +84,13 @@ export function normalizeTypography(text: string, language: string): string {
   }
   let normalized=normalizeQuotes(normalizeApostrophes(decoded).replace(/\.\.\./g, '…'), language)
   if(language==='fr')normalized=normalized
-    .replace(/«[ \u00a0\u202f]*/g,'«\u202f')
-    .replace(/[ \u00a0\u202f]*»/g,'\u202f»')
+    // French typography must not leave a line break before high punctuation.
+    // Semicolons, exclamation marks and question marks take a narrow no-break
+    // space; colons and the inside of guillemets take a regular no-break space.
+    .replace(/([^\s])[ \u00a0\u202f]+([;!?])/g,'$1\u202f$2')
+    .replace(/([^\s])[ \u00a0\u202f]+:/g,'$1\u00a0:')
+    .replace(/«[ \u00a0\u202f]*/g,'«\u00a0')
+    .replace(/[ \u00a0\u202f]*»/g,'\u00a0»')
     .replace(/([A-Za-zÀ-ÖØ-öø-ÿ0-9,:;.!?])«/g,'$1 «')
   return normalized
 }

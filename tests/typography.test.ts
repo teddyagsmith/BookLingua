@@ -18,7 +18,7 @@ test('apostrophe rule never touches quotation marks', () => {
 
 test('quotation marks follow the target language convention', () => {
   assert.equal(normalizeQuotes('Er sagte "Hallo" laut.', 'de'), 'Er sagte „Hallo“ laut.')
-  assert.equal(normalizeQuotes('Il a dit "bonjour" ici.', 'fr'), 'Il a dit «\u202Fbonjour\u202F» ici.')
+  assert.equal(normalizeQuotes('Il a dit "bonjour" ici.', 'fr'), 'Il a dit «\u00A0bonjour\u00A0» ici.')
   assert.equal(normalizeQuotes('Dijo "hola" ayer.', 'es-es'), 'Dijo «hola» ayer.')
   assert.equal(normalizeQuotes('Ele disse "olá" hoje.', 'pt-br'), 'Ele disse “olá” hoje.')
   // Mixed English and German marks in one German paragraph, the delivered pattern.
@@ -48,14 +48,21 @@ test('normalisation leaves languages without a configured convention untouched',
 
 test('full pass fixes apostrophes, quotes and ellipses together', () => {
   const out = normalizeTypography(`Elle a dit "c'est fini"... vraiment`, 'fr')
-  assert.equal(out, 'Elle a dit «\u202Fc’est fini\u202F»… vraiment')
+  assert.equal(out, 'Elle a dit «\u00A0c’est fini\u00A0»… vraiment')
 })
 
 test('visible punctuation entities are decoded before language normalisation', () => {
-  assert.equal(normalizeTypography('N&apos;oubliez pas &quot;ceci&quot;.', 'fr'), 'N’oubliez pas « ceci ».')
+  assert.equal(normalizeTypography('N&apos;oubliez pas &quot;ceci&quot;.', 'fr'), 'N’oubliez pas «\u00A0ceci\u00A0».')
   assert.equal(normalizeTypography('&amp;quot;Teste&amp;quot;', 'pt-br'), '“Teste”')
 })
 
-test('French guillemets have exactly one narrow no-break inner space', () => {
-  assert.equal(normalizeTypography('souligne que«   Les zones bleues   »', 'fr'), 'souligne que « Les zones bleues »')
+test('French guillemets have exactly one no-break inner space', () => {
+  assert.equal(normalizeTypography('souligne que«   Les zones bleues   »', 'fr'), 'souligne que « Les zones bleues »')
+})
+
+test('French high punctuation and guillemets use their required non-breaking spaces', () => {
+  assert.equal(
+    normalizeTypography('Attention ! Oui ; pourquoi ? Voici : « texte »', 'fr'),
+    'Attention ! Oui ; pourquoi ? Voici : « texte »',
+  )
 })
