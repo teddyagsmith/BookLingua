@@ -306,14 +306,14 @@ function replaceDocxParagraphText(inner: string, translated: string): string {
   const textPattern=/<w:t\b([^>]*)>([\s\S]*?)<\/w:t>/g
   const matches=Array.from(inner.matchAll(textPattern))
   const sourceWeights=matches.map(match=>decodeXml(match[2]).trim().split(/\s+/).filter(Boolean).length)
-  const words=translated.trim().split(/\s+/);let offset=0;const total=Math.max(1,sourceWeights.reduce((a,b)=>a+b,0));let index=0
+  // Keep the target text's separators with their preceding word. Splitting on
+  // `\s+` and joining with an ASCII space silently corrupts French U+00A0/U+202F
+  // while reflowing a source DOCX across its original formatting runs.
+  const words=translated.trim().match(/\S+(?:\s+|$)/g)||[];let offset=0;const total=Math.max(1,sourceWeights.reduce((a,b)=>a+b,0));let index=0
   return inner.replace(textPattern,(_full:string,attrs:string)=>{
     const current=index++
     const remaining=words.length-offset,count=current===matches.length-1?remaining:Math.max(0,Math.min(remaining,Math.round(words.length*(sourceWeights[current]||0)/total)))
-    let value=words.slice(offset,offset+count).join(' ');offset+=count
-    // Word normally stores boundary whitespace inside one of the adjacent
-    // text runs. Repartitioning translated words must restore that boundary.
-    if(value && offset < words.length)value += ' '
+    const value=words.slice(offset,offset+count).join('');offset+=count
     // A source paragraph can contain formatting-only or whitespace-only text runs.
     // Leaving an empty w:t between populated runs creates a real Word boundary that
     // downstream readers handle inconsistently. Keep the surrounding w:r formatting

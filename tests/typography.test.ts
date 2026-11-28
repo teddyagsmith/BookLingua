@@ -66,3 +66,11 @@ test('French high punctuation and guillemets use their required non-breaking spa
     'Attention ! Oui ; pourquoi ? Voici : « texte »',
   )
 })
+
+test('French gen-2 Extreme text normalises high punctuation before delivery', () => {
+  // Real stored pass-2 text from Extreme Medical Services from Vellum, fr gen 2.
+  const stored = '« Donne-moi le glucagon, » dit Brynne Garvey. « Tout de suite ! »'
+  const normalized = normalizeTypography(stored, 'fr')
+  assert.equal(normalized, stored)
+  assert.doesNotMatch(normalized, / [;:!?]/)
+})
