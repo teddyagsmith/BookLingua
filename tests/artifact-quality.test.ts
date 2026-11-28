@@ -229,6 +229,21 @@ test('source-preserving DOCX keeps spaces around a mid-sentence emphasis run and
   assert.equal(facts.prohibitedEmptyTextRuns,0)
 })
 
+test('source-preserving DOCX retains French no-break punctuation from Extreme gen 2',async()=>{
+  const source=Buffer.from(await Packer.toBuffer(new Document({sections:[{children:[new Paragraph({children:[
+    new TextRun('Give me the glucagon, '),new TextRun({text:'Brynne said.',italics:true}),new TextRun(' Right now!'),
+  ]})]}]})))
+  const parsed=await parseSemanticDocx(source,'extreme-fr-gen2-source')
+  // Real stored pass-2 text from Extreme Medical Services from Vellum, fr gen 2.
+  parsed.nodes[0].translatedText='« Donne-moi le glucagon, » dit Brynne Garvey. « Tout de suite ! »'
+  const finalDocx=await buildSemanticDocxPreservingSource(source,parsed)
+  const facts=inspectDeliveredDocx(finalDocx)
+  assert.equal(facts.text,parsed.nodes[0].translatedText)
+  assert.doesNotMatch(facts.text,/ [;:!?]/)
+  assert.match(facts.text,/\u202f!/)
+  assert.match(facts.text,/\u00a0»/)
+})
+
 test('translation notes are derived from real editorial changes and remain schema-valid', () => {
   const pass1=document([{sourceText:'Title',translatedText:'Titre'},{sourceText:'A sharp breath.',translatedText:'Un souffle vif.'}])
   const pass2=structuredClone(pass1);pass2.nodes[1].translatedText='Une inspiration brusque.'
