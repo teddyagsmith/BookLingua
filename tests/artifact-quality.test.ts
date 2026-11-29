@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import AdmZip from 'adm-zip'
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx'
-import { applyGeneratedTitleAuthority, applyTitleAuthority, cleanBookTitle, resolveTitleAuthority } from '../lib/authoritative-title'
+import { applyGeneratedTitleAuthority, applyGeneratedTitleAuthorityWithRetry, applyTitleAuthority, cleanBookTitle, resolveTitleAuthority } from '../lib/authoritative-title'
 import { assessSourceFormatting } from '../lib/formatting-policy'
 import { assertDocxPresentationParity, buildFinalSemanticDocx, buildSemanticDocx, buildSemanticDocxPreservingSource, buildSemanticEpub, buildSemanticReviewDocx, wordLevelDiff } from '../lib/semantic-artifacts'
 import { deriveEditorialQaChangelog, deriveEditorialTranslationNotes, validateCustomerTranslationNotes, validateTranslationNotes } from '../lib/translation-notes'
@@ -58,6 +58,26 @@ test('an unavailable title can be generated for flagged human review',()=>{
   const authority=resolveTitleAuthority({document:document([{sourceText:'Chapter 1',translatedText:'Kapitel 1'}]),checkoutTitle:'Bride of the Hollow King',source:epub('Bride of the Hollow King')})
   const generated=applyGeneratedTitleAuthority(authority,'Die Braut des hohlen Königs')
   assert.equal(generated.confidence,'generated');assert.equal(generated.warning?.code,'TITLE_TRANSLATION_GENERATED_FOR_REVIEW')
+})
+
+test('an unchanged generated title is retried once and remains review-only',async()=>{
+  const authority=resolveTitleAuthority({document:document([{sourceText:'Chapter 1',translatedText:'Capítulo 1'}]),checkoutTitle:'To Rescue A Witch',source:epub('To Rescue A Witch')})
+  const calls:boolean[]=[]
+  const generated=await applyGeneratedTitleAuthorityWithRetry(authority,async({retry})=>{
+    calls.push(retry)
+    return retry?'Para Resgatar uma Bruxa':'To Rescue A Witch'
+  })
+  assert.deepEqual(calls,[false,true])
+  assert.equal(generated.translatedValue,'Para Resgatar uma Bruxa')
+  assert.equal(generated.warning?.code,'TITLE_TRANSLATION_GENERATED_FOR_REVIEW')
+})
+
+test('an explicitly retained title carries its authority reason into customer Notes',()=>{
+  const pass1=document([{sourceText:'Moonroot',translatedText:'Moonroot'},{sourceText:'A sharp breath.',translatedText:'Um suspiro agudo.'}])
+  const pass2=structuredClone(pass1);pass2.nodes[1].translatedText='Uma respiração brusca.'
+  const notes=deriveEditorialTranslationNotes({language:'Portuguese (Brazil)',pass1,pass2,authoritativeTitle:{source:'Moonroot',target:'Moonroot',retentionReason:'Title kept unchanged in English at the author’s request.'}})
+  assert.equal(notes.sections[0].entries[0].reason,'Title kept unchanged in English at the author’s request.')
+  assert.deepEqual(validateTranslationNotes(notes,{requireSpecificReasons:true}),[])
 })
 
 test('internal upload labels are stripped from title fallback',()=>{

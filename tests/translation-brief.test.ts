@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildTranslationBrief, renderTranslationBriefPrompt, translationBriefFingerprint, verifiedExplanatoryNotesFromBrief } from '../lib/translation-brief'
+import { buildTranslationBrief, renderTranslationBriefPrompt, titleRetentionReasonFromBrief, translationBriefFingerprint, verifiedExplanatoryNotesFromBrief } from '../lib/translation-brief'
 
 test('brief is versioned per language and tied to the source fingerprint', () => {
   const brief = buildTranslationBrief({
@@ -28,6 +28,12 @@ test('the same immutable brief renders explicit instructions for both model pass
   assert.equal(pass1Prompt, pass2Prompt)
   assert.match(pass1Prompt, /Moonroot/)
   assert.match(pass1Prompt, /abc123/)
+})
+
+test('an explicit author title-retention instruction supplies the Notes reason',()=>{
+  const brief=buildTranslationBrief({language:'pt-br',sourceManifestFingerprint:'source',approvedAt:'2026-11-29T00:00:00.000Z',decisions:[{term:'Moonroot',decision:'keep'}]})
+  assert.equal(titleRetentionReasonFromBrief(brief,'Moonroot'),'Title kept unchanged in English at the author’s request.')
+  assert.equal(titleRetentionReasonFromBrief(brief,'Other Title'),undefined)
 })
 
 test('brief fingerprint is stable across PostgreSQL JSONB key reordering', () => {

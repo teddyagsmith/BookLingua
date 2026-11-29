@@ -140,7 +140,7 @@ export function deriveEditorialTranslationNotes(input: {
   pass1: { nodes: Array<{ id: string; sourceText: string; translatedText?: string | null }> }
   pass2: { nodes: Array<{ id: string; sourceText: string; translatedText?: string | null }> }
   existing?: TranslationNotesV1
-  authoritativeTitle?: { source: string; target: string }
+  authoritativeTitle?: { source: string; target: string; retentionReason?: string }
   limit?: number
 }): TranslationNotesV1 {
   const normalizedNodes=(nodes:typeof input.pass1.nodes)=>{
@@ -168,10 +168,10 @@ export function deriveEditorialTranslationNotes(input: {
   const limit = Math.max(1, Math.min(input.limit || 12, 20))
   const decisions: TranslationNoteEntry[] = []
   const deliveredTitle=Boolean(input.authoritativeTitle&&pass2HasExactWording(input.pass2.nodes,input.authoritativeTitle.target))
-  if (input.authoritativeTitle&&deliveredTitle&&input.authoritativeTitle.source.normalize('NFKC')!==input.authoritativeTitle.target.normalize('NFKC')) decisions.push({
+  if (input.authoritativeTitle&&deliveredTitle&&(input.authoritativeTitle.source.normalize('NFKC')!==input.authoritativeTitle.target.normalize('NFKC')||input.authoritativeTitle.retentionReason)) decisions.push({
     source: input.authoritativeTitle.source,
     target: input.authoritativeTitle.target,
-    reason: 'The translated title follows the manuscript-authoritative title decision used consistently across the delivered files.',
+    reason: input.authoritativeTitle.retentionReason || 'The translated title follows the manuscript-authoritative title decision used consistently across the delivered files.',
   })
   const pass1=normalizedNodes(input.pass1.nodes),pass2=normalizedNodes(input.pass2.nodes)
   for (let index = 0; index < pass1.length && decisions.length < limit; index++) {
