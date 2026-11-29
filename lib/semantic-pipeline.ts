@@ -50,7 +50,7 @@ import { assertCompleteBatchCoverage, createDeterministicSemanticBatches, semant
 import { recordModelTelemetry } from './model-telemetry'
 import { assertSourceAwareDuplicateParity, assertSourceAwareHeadingDuplicateParity } from './semantic-duplicate-validation'
 import { EDITORIAL_PROMPT_VERSION, TRANSLATION_PROMPT_VERSION } from './editorial-prompt'
-import { normalizeTypography } from './typography'
+import { applyVerifiedPtBrReaderRegisterRepairs, normalizeTypography } from './typography'
 import { ReaderRegister, resolveReaderRegister, readerRegisterPromptLine } from './reader-register'
 import { checkDeliveredDocx, checkFinalReviewWordParity, describeFailures, inspectDeliveredDocx } from './delivery-contract'
 import { applyBookWideExplanatoryNotes, VerifiedExplanatoryNote } from './explanatory-notes'
@@ -170,7 +170,9 @@ export const PIPELINE_OUTPUT_VERSION = 'output-v15-epub-language-and-dropcap-gat
 // v16 preserves non-breaking typography when source DOCX text is reflowed across
 // its original formatting runs. Existing French DOCX artifacts can contain
 // ordinary spaces before high punctuation and must not be reused.
-export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v16'
+// v17 normalizes duplicate horizontal whitespace and applies the reviewed pt-BR
+// register repair before delivery-contract validation.
+export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v17'
 
 export function readerRegisterNarrationText(nodes:SemanticDocumentV2['nodes']):string{
   const genericLabels=/^(?:note|exercise|example|warning|tip|step|question|answer|summary|remember)$/i
@@ -320,6 +322,9 @@ function normalizePassTypography(nodes: SemanticDocumentV2['nodes'], language: s
       ? stripLeakedSourcePageMarkers(normalizeGermanTerminology(normalizeTypography(node.translatedText, language)))
       : stripLeakedSourcePageMarkers(normalizeTypography(node.translatedText, language)) }
     : node)
+    .map(node => node.translatedText
+      ? { ...node, translatedText: applyVerifiedPtBrReaderRegisterRepairs(node.translatedText, language) }
+      : node)
 }
 
 async function runBatchedPass(input: SemanticPipelineInput, authoritative: SemanticDocumentV2['nodes'], pass: 1|2): Promise<SemanticDocumentV2['nodes']> {

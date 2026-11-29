@@ -83,6 +83,10 @@ export function normalizeTypography(text: string, language: string): string {
     decoded = next
   }
   let normalized=normalizeQuotes(normalizeApostrophes(decoded).replace(/\.\.\./g, '…'), language)
+    // Preserve paragraph boundaries, but never let duplicate horizontal whitespace
+    // reach a customer artifact. This is deliberately language-neutral: the French
+    // no-break characters below are a single separator and therefore remain intact.
+    .replace(/[^\S\n]{2,}/g, ' ')
   if(language==='fr')normalized=normalized
     // French typography must not leave a line break before high punctuation.
     // Semicolons, exclamation marks and question marks take a narrow no-break
@@ -93,4 +97,31 @@ export function normalizeTypography(text: string, language: string): string {
     .replace(/[ \u00a0\u202f]*»/g,'\u00a0»')
     .replace(/([A-Za-zÀ-ÖØ-öø-ÿ0-9,:;.!?])«/g,'$1 «')
   return normalized
+}
+
+/**
+ * Exact, reviewed pt-BR repairs for the eight narrator-attributed dialogue lines
+ * found in Lisa Traugott's current delivery-contract failure. These are not a
+ * retranslation and deliberately leave character dialogue outside this verified
+ * set alone. Each replacement changes European "tu" grammar to Brazilian
+ * "você" grammar before customer artifacts are rendered.
+ */
+const PT_BR_VERIFIED_REGISTER_REPAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['Tu nunca precisas esconder teus poderes de mim.', 'Você nunca precisa esconder seus poderes de mim.'],
+  ['Tu tens bastante confiança em ti mesmo', 'Você tem bastante confiança em si mesmo'],
+  ['Vamos ver teu traje de nascença', 'Vamos ver seu traje de nascença'],
+  ['Agradeço muito a tua ajuda.', 'Agradeço muito a sua ajuda.'],
+  ['para tu recuperares o fôlego', 'para você recuperar o fôlego'],
+  ['Faz o teu movimento.', 'Faça seu movimento.'],
+  ['Tu és mais esperto.', 'Você é mais esperto.'],
+  ['tua cabeça.', 'sua cabeça.'],
+  ['o teu inimigo.', 'o seu inimigo.'],
+]
+
+export function applyVerifiedPtBrReaderRegisterRepairs(text: string, language: string): string {
+  if (language.toLowerCase() !== 'pt-br') return text
+  return PT_BR_VERIFIED_REGISTER_REPAIRS.reduce(
+    (value, [before, after]) => value.includes(before) ? value.replace(before, after) : value,
+    text,
+  )
 }

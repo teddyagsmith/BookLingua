@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeApostrophes, normalizeQuotes, normalizeTypography } from '../lib/typography'
+import { applyVerifiedPtBrReaderRegisterRepairs, normalizeApostrophes, normalizeQuotes, normalizeTypography } from '../lib/typography'
 
 test('straight apostrophes between letters become typographic ones', () => {
   // The exact mixture found in the delivered French: same paragraph, both forms.
@@ -73,4 +73,20 @@ test('French gen-2 Extreme text normalises high punctuation before delivery', ()
   const normalized = normalizeTypography(stored, 'fr')
   assert.equal(normalized, stored)
   assert.doesNotMatch(normalized, / [;:!?]/)
+})
+
+test('all-language typography normalisation collapses duplicate horizontal whitespace', () => {
+  assert.equal(normalizeTypography('Sentence.  Word\nNext\t\tword', 'de'), 'Sentence. Word\nNext word')
+  assert.equal(normalizeTypography('Bonjour\u00a0:  texte', 'fr'), 'Bonjour\u00a0: texte')
+})
+
+test('the verified pt-BR repair uses Brazilian você forms without re-translating dialogue', () => {
+  const repaired = applyVerifiedPtBrReaderRegisterRepairs(
+    '— Tu nunca precisas esconder teus poderes de mim. — Tu tens bastante confiança em ti mesmo. ' +
+    'Faz o teu movimento. Tu és mais esperto. Para de deixá-lo entrar na tua cabeça. Assusta o teu inimigo.',
+    'pt-br',
+  )
+  assert.equal(repaired, '— Você nunca precisa esconder seus poderes de mim. — Você tem bastante confiança em si mesmo. ' +
+    'Faça seu movimento. Você é mais esperto. Para de deixá-lo entrar na sua cabeça. Assusta o seu inimigo.')
+  assert.equal(applyVerifiedPtBrReaderRegisterRepairs('Tu nunca precisas esconder teus poderes de mim.', 'pt-pt'), 'Tu nunca precisas esconder teus poderes de mim.')
 })
