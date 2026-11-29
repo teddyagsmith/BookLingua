@@ -175,7 +175,10 @@ export const PIPELINE_OUTPUT_VERSION = 'output-v15-epub-language-and-dropcap-gat
 // register repair before delivery-contract validation.
 // v18 rebuilds title-bearing artifacts after an unchanged generated title is
 // retried, rather than reusing partial artifacts with the old title.
-export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v18'
+// v19 rejects an untranslated pass-2 title node as authority unless it has an
+// explicit retention decision, and applies the resolved title across title
+// occurrences before Notes and customer artifacts are built.
+export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v19'
 
 export function readerRegisterNarrationText(nodes:SemanticDocumentV2['nodes']):string{
   const genericLabels=/^(?:note|exercise|example|warning|tip|step|question|answer|summary|remember)$/i
@@ -416,11 +419,15 @@ export async function runSemanticPipeline(input: SemanticPipelineInput) {
   const rawPass2 = applyBookWideExplanatoryNotes({source:sourceDocument,target:correctedPass2,brief:input.brief,verified:input.verifiedExplanatoryNotes||[],removeUnexpected:input.repairUnexpectedExplanatoryBrackets,warnings:input.explanatoryWarnings})
   let titleAuthority = resolveTitleAuthority({ document: rawPass2, checkoutTitle: input.title, source: input.source, retentionReason: input.titleRetentionReason })
   const verifiedTranslatedTitle=input.verifiedTranslatedTitle?.trim()
-  if(titleAuthority.fallbackUsed&&verifiedTranslatedTitle)titleAuthority={
+  // An unchanged externally supplied value has the same rule as an unchanged
+  // pass-2 node: it is usable only with explicit retention evidence. Without
+  // that evidence, leave authority unresolved so the review-flagged generator
+  // produces a natural title instead of inventing a retention decision.
+  if(titleAuthority.fallbackUsed&&verifiedTranslatedTitle&&(!titlesAreEquivalent(titleAuthority.sourceValue,verifiedTranslatedTitle)||input.titleRetentionReason))titleAuthority={
     ...titleAuthority,translatedValue:verifiedTranslatedTitle,effectiveValue:verifiedTranslatedTitle,
     confidence:'verified',fallbackUsed:false,warning:undefined,
-    ...(titlesAreEquivalent(titleAuthority.sourceValue,verifiedTranslatedTitle)
-      ? {retentionReason:input.titleRetentionReason||'Title kept unchanged because the verified title authority identifies it as a brand or proper name.'}
+    ...(titlesAreEquivalent(titleAuthority.sourceValue,verifiedTranslatedTitle)&&input.titleRetentionReason
+      ? {retentionReason:input.titleRetentionReason}
       : {}),
   }
   if(!titleAuthority.translatedValue&&input.generateTranslatedTitle){
