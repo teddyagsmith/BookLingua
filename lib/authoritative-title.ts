@@ -125,7 +125,11 @@ export function resolveTitleAuthority(input:{document:SemanticDocumentV2;checkou
   const semantic=input.document.nodes.find(node=>node.type==='heading'&&Boolean(node.translatedText?.trim())&&(
     isVerifiedSemanticTitle(cleanBookTitle(node.sourceText),manuscriptTitle)||isVerifiedSemanticTitle(cleanBookTitle(node.sourceText),checkoutTitle)
   ))
-  if(semantic?.translatedText)return{
+  // A model echoing the English title in a title-page node is not title
+  // authority. It may only remain English when the author/order supplied an
+  // explicit retention decision. Otherwise fall through to generation so the
+  // canonical title can be applied to every title-bearing pass-2 node.
+  if(semantic?.translatedText&&(!titlesAreEquivalent(semantic.sourceText,semantic.translatedText)||input.retentionReason))return{
     sourceKind:'semantic_title_node',sourceValue:cleanBookTitle(semantic.sourceText),translatedValue:semantic.translatedText.trim(),effectiveValue:semantic.translatedText.trim(),
     confidence:'verified',fallbackUsed:false,semanticNodeId:semantic.id,
     ...(titlesAreEquivalent(semantic.sourceText,semantic.translatedText)&&input.retentionReason?{retentionReason:input.retentionReason}:{}),
@@ -160,17 +164,31 @@ function replaceTrailingTitlePhrase(text:string,canonical:string):string|null{
   return meaningful<2?null:`${words.slice(0,start).join('')}${canonical}${words.slice(end+1).join('')}`
 }
 
+function textMentionsTitle(text:string,title:string):boolean{
+  const normalizedTitle=normalize(title)
+  return Boolean(normalizedTitle&&normalize(text).includes(normalizedTitle))
+}
+
+function escapeRegExp(value:string):string{
+  return value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+}
+
 export function applyTitleAuthority(document:SemanticDocumentV2,checkoutTitle:string,authority:TitleAuthority):{document:SemanticDocumentV2;changedNodeIds:string[]}{
   if(!authority.translatedValue)return{document,changedNodeIds:[]}
   const title=authority.translatedValue,changedNodeIds:string[]=[]
   const nodes=document.nodes.map(node=>{
     if(!node.translatedText)return node
     const exactTitleNode=node.id===authority.semanticNodeId
-    const explicitTitleReference=node.sourceText.includes(checkoutTitle)
+    // Use the authority's cleaned source title as well as checkout metadata:
+    // title and copyright pages often vary only in case/punctuation or carry
+    // a subtitle. This intentionally targets title occurrences in source
+    // nodes, rather than blindly replacing ordinary target-language prose.
+    const explicitTitleReference=textMentionsTitle(node.sourceText,authority.sourceValue)||textMentionsTitle(node.sourceText,checkoutTitle)
     if(!exactTitleNode&&!explicitTitleReference)return node
     let translated=node.translatedText
-    if(exactTitleNode)translated=title
-    else if(translated.includes(checkoutTitle))translated=translated.replaceAll(checkoutTitle,title)
+    if(exactTitleNode||titlesAreEquivalent(node.sourceText,authority.sourceValue)||titlesAreEquivalent(node.sourceText,checkoutTitle))translated=title
+    else if(textMentionsTitle(translated,authority.sourceValue))translated=translated.replace(new RegExp(escapeRegExp(authority.sourceValue),'gi'),title)
+    else if(textMentionsTitle(translated,checkoutTitle))translated=translated.replace(new RegExp(escapeRegExp(checkoutTitle),'gi'),title)
     else if(!normalize(translated).includes(normalize(title))){
       const replaced=replaceTrailingTitlePhrase(translated,title)
       if(!replaced)return node

@@ -72,6 +72,22 @@ test('an unchanged generated title is retried once and remains review-only',asyn
   assert.equal(generated.warning?.code,'TITLE_TRANSLATION_GENERATED_FOR_REVIEW')
 })
 
+test('an untranslated pass-2 title node is replaced across title and copyright nodes before Notes',async()=>{
+  const input=document([
+    {sourceText:'To Rescue A Witch',translatedText:'To Rescue A Witch'},
+    {sourceText:'Copyright © 2026. To Rescue A Witch.',translatedText:'Copyright © 2026. To Rescue A Witch.'},
+    {sourceText:'Chapter 1',translatedText:'Capítulo 1'},
+  ])
+  const authority=resolveTitleAuthority({document:input,checkoutTitle:'To Rescue A Witch',source:epub('To Rescue A Witch','To Rescue A Witch')})
+  assert.equal(authority.translatedValue,undefined)
+  const generated=await applyGeneratedTitleAuthorityWithRetry(authority,async({retry})=>retry?'Para Resgatar uma Bruxa':'To Rescue A Witch')
+  assert.equal(generated.warning?.code,'TITLE_TRANSLATION_GENERATED_FOR_REVIEW')
+  const applied=applyTitleAuthority(input,'To Rescue A Witch',generated)
+  assert.deepEqual(applied.changedNodeIds,['node-0','node-1'])
+  assert.equal(applied.document.nodes[0].translatedText,'Para Resgatar uma Bruxa')
+  assert.equal(applied.document.nodes[1].translatedText,'Copyright © 2026. Para Resgatar uma Bruxa.')
+})
+
 test('an explicitly retained title carries its authority reason into customer Notes',()=>{
   const pass1=document([{sourceText:'Moonroot',translatedText:'Moonroot'},{sourceText:'A sharp breath.',translatedText:'Um suspiro agudo.'}])
   const pass2=structuredClone(pass1);pass2.nodes[1].translatedText='Uma respiração brusca.'
@@ -96,10 +112,10 @@ test('a trailing checkout eBook label does not reject a translated manuscript ti
   assert.equal(authority.translatedValue,'Dominio Mental del Tiro con Arco')
 })
 
-test('manuscript title authority strips upload language labels instead of publishing them',()=>{
+test('an explicitly retained manuscript title strips upload language labels instead of publishing them',()=>{
   assert.equal(cleanBookTitle('GERMAN Never Look Back'),'Never Look Back')
   const doc=document([{sourceText:'GERMAN Never Look Back',translatedText:'Never Look Back'}],'docx')
-  const authority=resolveTitleAuthority({document:doc,checkoutTitle:'GERMAN Never Look Back',source:epub('GERMAN Never Look Back')})
+  const authority=resolveTitleAuthority({document:doc,checkoutTitle:'GERMAN Never Look Back',source:epub('GERMAN Never Look Back'),retentionReason:'Title kept unchanged in English at the author’s request.'})
   assert.equal(authority.sourceValue,'Never Look Back')
   assert.equal(authority.translatedValue,'Never Look Back')
 })
