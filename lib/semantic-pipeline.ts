@@ -12,7 +12,7 @@ import { validateArtifact } from './artifact-validation-v2'
 import { storeImmutableArtifact } from './artifact-store'
 import { resolvePackageGate } from './package-gate'
 import { deriveEditorialQaChangelog, deriveEditorialTranslationNotes, renderTranslationNotes, TranslationNotesV1, validateCustomerTranslationNotes, validateTranslationNotes } from './translation-notes'
-import { applyGeneratedTitleAuthority, applyTitleAuthority, resolveTitleAuthority } from './authoritative-title'
+import { applyGeneratedTitleAuthorityWithRetry, applyTitleAuthority, resolveTitleAuthority, titlesAreEquivalent } from './authoritative-title'
 import { TranslationBriefV1, assertTranslationBriefForSource, translationBriefFingerprint } from './translation-brief'
 import { ArtifactType } from './package-manifest'
 import { UPLOAD_GUIDE_ASSET_PATH, UPLOAD_GUIDE_SHA256 } from './upload-guide'
@@ -113,7 +113,8 @@ export interface SemanticPipelineInput {
   maxBatchConcurrency?: number
   /** Optional durable-workflow boundary around one provider batch. */
   runBatch?: (context:{pass:1|2;batchIndex:number;batchCount:number;batchId:string}, operation:()=>Promise<NodeTranslationOutput>)=>Promise<NodeTranslationOutput>
-  generateTranslatedTitle?: (input: { sourceTitle: string; language: string }) => Promise<string>
+  generateTranslatedTitle?: (input: { sourceTitle: string; language: string; retry: boolean }) => Promise<string>
+  titleRetentionReason?: string
 }
 
 export function applyVerifiedEditorialOverrides(document:SemanticDocumentV2,overrides:NonNullable<SemanticPipelineInput['verifiedEditorialOverrides']>):SemanticDocumentV2{
@@ -172,7 +173,9 @@ export const PIPELINE_OUTPUT_VERSION = 'output-v15-epub-language-and-dropcap-gat
 // ordinary spaces before high punctuation and must not be reused.
 // v17 normalizes duplicate horizontal whitespace and applies the reviewed pt-BR
 // register repair before delivery-contract validation.
-export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v17'
+// v18 rebuilds title-bearing artifacts after an unchanged generated title is
+// retried, rather than reusing partial artifacts with the old title.
+export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v18'
 
 export function readerRegisterNarrationText(nodes:SemanticDocumentV2['nodes']):string{
   const genericLabels=/^(?:note|exercise|example|warning|tip|step|question|answer|summary|remember)$/i
@@ -411,14 +414,17 @@ export async function runSemanticPipeline(input: SemanticPipelineInput) {
   await persistSemantic(input.supabase, { orderId: input.orderId, language: input.language, buildId, pass: 'pass1', document: pass1, eligibility: eligibility.status })
   const correctedPass2 = applyBookWideReplacements(applyVerifiedEditorialOverrides({ ...pass1, nodes: normalizePassTypography(await runBatchedPass(input, pass1.nodes, 2), input.language) },input.verifiedEditorialOverrides||[]),input.bookWideReplacements||[])
   const rawPass2 = applyBookWideExplanatoryNotes({source:sourceDocument,target:correctedPass2,brief:input.brief,verified:input.verifiedExplanatoryNotes||[],removeUnexpected:input.repairUnexpectedExplanatoryBrackets,warnings:input.explanatoryWarnings})
-  let titleAuthority = resolveTitleAuthority({ document: rawPass2, checkoutTitle: input.title, source: input.source })
+  let titleAuthority = resolveTitleAuthority({ document: rawPass2, checkoutTitle: input.title, source: input.source, retentionReason: input.titleRetentionReason })
   const verifiedTranslatedTitle=input.verifiedTranslatedTitle?.trim()
   if(titleAuthority.fallbackUsed&&verifiedTranslatedTitle)titleAuthority={
     ...titleAuthority,translatedValue:verifiedTranslatedTitle,effectiveValue:verifiedTranslatedTitle,
     confidence:'verified',fallbackUsed:false,warning:undefined,
+    ...(titlesAreEquivalent(titleAuthority.sourceValue,verifiedTranslatedTitle)
+      ? {retentionReason:input.titleRetentionReason||'Title kept unchanged because the verified title authority identifies it as a brand or proper name.'}
+      : {}),
   }
   if(!titleAuthority.translatedValue&&input.generateTranslatedTitle){
-    titleAuthority=applyGeneratedTitleAuthority(titleAuthority,await input.generateTranslatedTitle({sourceTitle:titleAuthority.sourceValue,language:input.language}))
+    titleAuthority=await applyGeneratedTitleAuthorityWithRetry(titleAuthority,({sourceTitle,retry})=>input.generateTranslatedTitle!({sourceTitle,language:input.language,retry}))
   }
   if(!titleAuthority.translatedValue){
     const errors=[titleAuthority.warning||{code:'TITLE_TRANSLATION_UNAVAILABLE',message:'A verified translated title is required'}]
@@ -511,7 +517,7 @@ export async function runSemanticPipeline(input: SemanticPipelineInput) {
   if (map.some(row => row.status !== 'mapped')) throw new Error('Chapter map is incomplete')
   await storeValidated(input, buildId, 'chapter_map_csv', 'chapter-map.csv', Buffer.from(renderChapterMapCsv(map)))
   await storeValidated(input, buildId, 'chapter_map_docx', 'chapter-map.docx', await renderChapterMapDocx(map, { bookTitle: input.title, language: input.language }), 'docx')
-  const notes = input.customerNotesAreAuthoritative ? input.notes : deriveEditorialTranslationNotes({ language: input.language, genre:input.genre, pass1, pass2, existing: input.notes, authoritativeTitle: titleAuthority.translatedValue ? { source: titleAuthority.sourceValue, target: titleAuthority.translatedValue } : undefined })
+  const notes = input.customerNotesAreAuthoritative ? input.notes : deriveEditorialTranslationNotes({ language: input.language, genre:input.genre, pass1, pass2, existing: input.notes, authoritativeTitle: titleAuthority.translatedValue ? { source: titleAuthority.sourceValue, target: titleAuthority.translatedValue, retentionReason: titleAuthority.retentionReason } : undefined })
   const derivedNoteErrors=validateTranslationNotes(notes,{requireSpecificReasons:true})
   if(derivedNoteErrors.length)throw new Error(derivedNoteErrors.join('; '))
   const customerNoteErrors=validateCustomerTranslationNotes(notes,{

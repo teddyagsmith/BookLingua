@@ -10,7 +10,7 @@ import { extractStyleProfile, storeStyleProfile, loadStylePrompt } from './style
 import { extractCulturalTerms, storeCulturalTerms, loadGlossaryPrompt } from './cultural-term-extractor'
 import { recordPipelineEvent, recordTerminalFailure } from './pipeline-events'
 import { normalizeLocales } from './locales'
-import { assertTranslationBriefForSource, ensureMaterializedExplanatoryWording, loadTranslationBrief, renderTranslationBriefPrompt, translationBriefFingerprint, verifiedExplanatoryNotesFromBrief } from './translation-brief'
+import { assertTranslationBriefForSource, ensureMaterializedExplanatoryWording, loadTranslationBrief, renderTranslationBriefPrompt, titleRetentionReasonFromBrief, translationBriefFingerprint, verifiedExplanatoryNotesFromBrief } from './translation-brief'
 import { HARDENED_V1_ENABLED } from './pipeline-capabilities'
 import { SEMANTIC_V2_ENABLED } from './semantic-document'
 import { deterministicSemanticBuildId, runSemanticPipeline } from './semantic-pipeline'
@@ -394,6 +394,7 @@ export const translateBook = inngest.createFunction(
           const result = await runSemanticPipeline({
             supabase: getSupabaseAdmin(), orderId, language, sourceFormat: format, source,
             title: order.book_title, authorName: order.author_name, brief, notes, buildId: deterministicSemanticBuildId(orderId,language,crypto.createHash('sha256').update(source).digest('hex'),brief.revision), allowReviewedStructure: order.semantic_structure_approved === true,
+            titleRetentionReason: titleRetentionReasonFromBrief(brief,order.book_title),
             launchPack, dualFormat: (order.upsells || []).includes('dual-format'), genre: order.genre || undefined,
             verifiedExplanatoryNotes: verifiedExplanatoryNotesFromBrief(brief),
             explanatoryWarnings,
@@ -404,17 +405,21 @@ export const translateBook = inngest.createFunction(
             runBatch: async (context, operation) => step.run(`semantic-${language}-pass-${context.pass}-batch-${context.batchIndex}`, operation),
             // Metadata-only books have no translated title node. Generate a
             // review-only title; semantic-pipeline records it as generated.
-            generateTranslatedTitle: async ({ sourceTitle, language: titleLanguage }) => {
+            generateTranslatedTitle: async ({ sourceTitle, language: titleLanguage, retry }) => {
               const response = await anthropic.messages.create({
                 model: BOOKLINGUA_MODEL_CONFIG.translation, max_tokens: 160,
-                system: 'Return only the translated book title as plain text. Do not add labels, quotation marks, explanation, markdown, or a trailing period.',
-                messages: [{ role: 'user', content: `Translate this book title into ${LANGUAGE_NAMES[titleLanguage] || titleLanguage}, preserving proper names and series branding where appropriate:\n${sourceTitle}` }],
+                system: retry
+                  ? 'Return only a natural translated book title as plain text. Do not repeat the source title unchanged unless it is an explicitly protected brand or proper name. Do not add labels, quotation marks, explanation, markdown, or a trailing period.'
+                  : 'Return only the translated book title as plain text. Do not add labels, quotation marks, explanation, markdown, or a trailing period.',
+                messages: [{ role: 'user', content: retry
+                  ? `The previous result repeated the source unchanged. Translate this title naturally into ${LANGUAGE_NAMES[titleLanguage] || titleLanguage}; provide a target-language title:\n${sourceTitle}`
+                  : `Translate this book title into ${LANGUAGE_NAMES[titleLanguage] || titleLanguage}, preserving proper names and series branding where appropriate:\n${sourceTitle}` }],
               })
               const text = response.content.find((block: any) => block.type === 'text')
               const generated = text && text.type === 'text' ? text.text.replace(/^['"“”]|['"“”]$/g, '').trim() : ''
               if (!generated || generated.length > 280 || /\n/.test(generated)) throw new Error('Title generation returned an invalid title')
               await recordModelTelemetry(getSupabaseAdmin(), { orderId, language: titleLanguage, stage: 'title_generation', attempt: attempt + 1,
-                requestIdentity: `${orderId}:${titleLanguage}:generated-title`, provider: 'anthropic', modelId: response.model, providerRequestId: response.id,
+                requestIdentity: `${orderId}:${titleLanguage}:generated-title${retry?':retry':''}`, provider: 'anthropic', modelId: response.model, providerRequestId: response.id,
                 success: true, inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens, cacheStatus: 'write' })
               return generated
             },

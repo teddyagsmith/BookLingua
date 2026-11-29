@@ -159,6 +159,17 @@ Follow these author-approved decisions in this pass without exception:
 ${instructions}${brief.authorGlossary ? `\nAUTHOR-SUPPLIED GLOSSARY — apply these terms consistently. Where it gives a target-language equivalent, use it exactly; where it gives a note, follow the note:\n${brief.authorGlossary}\n` : ''}${explanatoryPolicy}${languageGuidance}`
 }
 
+function titleKey(value:string):string{
+  return value.normalize('NFKC').toLocaleLowerCase().replace(/[^\w\u00c0-\u024f]+/g,' ').replace(/\s+/g,' ').trim()
+}
+
+/** This is the only path that turns an unchanged title into a customer-facing retention note. */
+export function titleRetentionReasonFromBrief(brief:TranslationBriefV1,sourceTitle:string):string|undefined{
+  const title=titleKey(sourceTitle)
+  const item=brief.items.find(candidate=>titleKey(candidate.sourceTerm)===title&&(/^(?:keep|preserve|retain)$/i.test(candidate.authorDecision)||/keep exactly as written|do not translate/i.test(candidate.targetInstruction)))
+  return item?'Title kept unchanged in English at the author’s request.':undefined
+}
+
 export async function loadTranslationBrief(
   supabase: SupabaseClient,
   orderId: string,

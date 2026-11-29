@@ -11,7 +11,24 @@ export interface TitleAuthority {
   confidence: 'verified' | 'generated' | 'preserved'
   fallbackUsed: boolean
   semanticNodeId?: string
+  /** Explicit evidence for a deliberately unchanged title. */
+  retentionReason?: string
   warning?: { code: 'TITLE_TRANSLATION_UNAVAILABLE' | 'TITLE_TRANSLATION_GENERATED_FOR_REVIEW'; message: string }
+}
+
+export function titlesAreEquivalent(left:string,right:string):boolean{
+  return normalize(left)===normalize(right)
+}
+
+/** A generated title may be review-only, but it cannot silently be the unchanged source. */
+export async function applyGeneratedTitleAuthorityWithRetry(
+  authority:TitleAuthority,
+  generate:(input:{sourceTitle:string;retry:boolean})=>Promise<string>,
+):Promise<TitleAuthority>{
+  let generated=await generate({sourceTitle:authority.sourceValue,retry:false})
+  if(titlesAreEquivalent(generated,authority.sourceValue))generated=await generate({sourceTitle:authority.sourceValue,retry:true})
+  if(titlesAreEquivalent(generated,authority.sourceValue))throw new Error('Generated translated title remained unchanged after retry without title-retention authority')
+  return applyGeneratedTitleAuthority(authority,generated)
 }
 
 /** A generated title is review-only, never verified authority. */
@@ -101,7 +118,7 @@ export function extractSourceMetadataTitle(source:Buffer,format:SemanticDocument
   return null
 }
 
-export function resolveTitleAuthority(input:{document:SemanticDocumentV2;checkoutTitle:string;source:Buffer}):TitleAuthority{
+export function resolveTitleAuthority(input:{document:SemanticDocumentV2;checkoutTitle:string;source:Buffer;retentionReason?:string}):TitleAuthority{
   const checkoutTitle=cleanBookTitle(input.checkoutTitle)
   const metadata=extractSourceMetadataTitle(input.source,input.document.sourceFormat)
   const manuscriptTitle=cleanBookTitle(metadata?.value||checkoutTitle)
@@ -111,6 +128,7 @@ export function resolveTitleAuthority(input:{document:SemanticDocumentV2;checkou
   if(semantic?.translatedText)return{
     sourceKind:'semantic_title_node',sourceValue:cleanBookTitle(semantic.sourceText),translatedValue:semantic.translatedText.trim(),effectiveValue:semantic.translatedText.trim(),
     confidence:'verified',fallbackUsed:false,semanticNodeId:semantic.id,
+    ...(titlesAreEquivalent(semantic.sourceText,semantic.translatedText)&&input.retentionReason?{retentionReason:input.retentionReason}:{}),
   }
   const reference=translatedTitleFromReference(input.document,checkoutTitle)
   if(reference)return{
