@@ -338,6 +338,17 @@ test('customer Notes fail closed on German draft sources, missing final wording,
   assert.ok(errors.some(error=>/not an exact delivered substring/.test(error)))
 })
 
+test('customer Notes language check ignores words shared by English and German and counts contractions',()=>{
+  const english="\"It's lucky you're still in town, MacLeod,\" Lord Hallewell said."
+  const notes:any={schemaVersion:'1.0',language:'fr',approach:'Source to final.',sections:[{id:'x',title:'X',entries:[{source:english,target:'Une cible.',reason:'Specific reason for the decision.'}]}]}
+  const errors=validateCustomerTranslationNotes(notes,{sourceTexts:[english],finalText:'Une cible.'})
+  assert.ok(!errors.some(error=>/not English/.test(error)),errors.join('; '))
+  const german='Ich weiß nicht, wo er ist.'
+  const germanNotes:any={schemaVersion:'1.0',language:'fr',approach:'Source to final.',sections:[{id:'x',title:'X',entries:[{source:german,target:'Une cible.',reason:'Specific reason for the decision.'}]}]}
+  const germanErrors=validateCustomerTranslationNotes(germanNotes,{sourceTexts:[german],finalText:'Une cible.'})
+  assert.ok(germanErrors.some(error=>/not English/.test(error)))
+})
+
 test('translation notes reject long source quotes and stock template reasons',()=>{
   const notes:any={schemaVersion:'1.0',language:'es-419',approach:'Specific decisions.',sections:[{id:'decisions',title:'Decisions',entries:[{
     source:'This is a deliberately long source quotation with more than twenty five individual words so the quality gate proves that notes remain concise, useful, and decision focused for the author.',

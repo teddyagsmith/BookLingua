@@ -78,8 +78,11 @@ function englishSourceLanguageResult(value:string,allowlisted:Set<string>):{pass
   if(words.length<=2&&words.every(word=>/^[A-Z]/.test(normalized)||/^[A-Z0-9]+$/.test(value)))return{passed:true,reason:'short proper noun or acronym'}
   const english=new Set(['a','an','and','are','as','at','be','but','by','for','from','give','he','her','him','his','i','in','is','it','its','low','memory','not','of','on','or','our','she','the','their','there','they','this','to','was','we','when','where','with','you','your'])
   const german=new Set(['aber','als','auf','aus','bei','das','dem','den','der','des','die','durch','ein','eine','einem','einen','einer','er','es','für','hat','ich','ihm','in','ist','kein','keine','man','mit','nicht','oder','sein','sie','sind','und','von','war','wie','wir','wo','zu','zum','zur'])
-  const englishScore=words.filter(word=>english.has(word)).length
-  const germanScore=words.filter(word=>german.has(word)).length+(value.match(/[äöüß]/gi)||[]).length
+  // Contractions such as it's, you're, don't, I'm are English-only evidence.
+  const englishContraction=/^[a-z]+'(?:s|re|ll|ve|d|m|t)$|^[a-z]+n't$/
+  const englishScore=words.filter(word=>english.has(word)||englishContraction.test(word)).length
+  // Only words that are exclusively German count as German evidence (e.g. "in" is shared and proves nothing).
+  const germanScore=words.filter(word=>german.has(word)&&!english.has(word)).length+(value.match(/[äöüß]/gi)||[]).length
   if(germanScore>0&&germanScore>=englishScore)return{passed:false,reason:`German-only evidence (${germanScore}) is not outweighed by English evidence (${englishScore})`}
   return{passed:true,reason:`English evidence ${englishScore}; German-only evidence ${germanScore}`}
 }
