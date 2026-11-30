@@ -87,6 +87,13 @@ export function normalizeTypography(text: string, language: string): string {
     // reach a customer artifact. This is deliberately language-neutral: the French
     // no-break characters below are a single separator and therefore remain intact.
     .replace(/[^\S\n]{2,}/g, ' ')
+    // A plain space before a comma or full stop is never correct in any delivered
+    // language (it usually comes from a typo in the author's source, e.g.
+    // "Magazine , et al."). Only fix it where the punctuation ends a phrase, so
+    // tokens like ".NET" or ".5" are untouched.
+    .replace(/([^\s]) +([.,])(?=[\s"'”’»)\]]|$)/g, '$1$2')
+  // Outside French, high punctuation never takes a preceding space either.
+  if(language!=='fr')normalized=normalized.replace(/([^\s]) +([;:!?])(?=[\s"'”’»)\]]|$)/g, '$1$2')
   if(language==='fr')normalized=normalized
     // French typography must not leave a line break before high punctuation.
     // Semicolons, exclamation marks and question marks take a narrow no-break

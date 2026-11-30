@@ -90,3 +90,14 @@ test('the verified pt-BR repair uses Brazilian você forms without re-translatin
     'Faça seu movimento. Você é mais esperto. Para de deixá-lo entrar na sua cabeça. Assusta o seu inimigo.')
   assert.equal(applyVerifiedPtBrReaderRegisterRepairs('Tu nunca precisas esconder teus poderes de mim.', 'pt-pt'), 'Tu nunca precisas esconder teus poderes de mim.')
 })
+
+test('stray spaces before punctuation from the source are removed in every language', () => {
+  const src = 'Hannah-Jones, Nikole The New York Times Magazine , et al., The 1619 Project'
+  for (const language of ['es-es', 'es-latam', 'pt-br', 'de', 'fr']) {
+    assert.equal(normalizeTypography(src, language), 'Hannah-Jones, Nikole The New York Times Magazine, et al., The 1619 Project')
+  }
+  assert.equal(normalizeTypography('¿Vienes ? Sí !', 'es-es'), '¿Vienes? Sí!')
+  assert.equal(normalizeTypography('Version .NET and .5 mm', 'de'), 'Version .NET and .5 mm')
+  // French high punctuation keeps its required no-break space.
+  assert.equal(normalizeTypography('Vraiment ?', 'fr'), 'Vraiment\u202f?')
+})
