@@ -71,12 +71,16 @@ function sourceWordCount(value:string):number{
   return (value.match(/[A-Za-zÀ-ÖØ-öø-ÿ0-9]+(?:['’][A-Za-zÀ-ÖØ-öø-ÿ0-9]+)?/g)||[]).length
 }
 
-function englishSourceLanguageResult(value:string,allowlisted:Set<string>):{passed:boolean;reason:string}{
+function englishSourceLanguageResult(value:string,allowlisted:Set<string>,linkedToManuscript=false):{passed:boolean;reason:string}{
   const normalized=normalizedExact(value),lower=normalized.toLocaleLowerCase()
   if(allowlisted.has(lower))return{passed:true,reason:'approved source term or authoritative title'}
+  // A verbatim quotation of the author's English manuscript is source text by
+  // definition. The word-list heuristic below exists to catch translated or
+  // draft text posing as a source, which can never be a manuscript substring.
+  if(linkedToManuscript)return{passed:true,reason:'verbatim author-manuscript quotation'}
   const words=lower.match(/[a-zà-öø-ÿ]+(?:['’][a-zà-öø-ÿ]+)*/g)||[]
   if(words.length<=2&&words.every(word=>/^[A-Z]/.test(normalized)||/^[A-Z0-9]+$/.test(value)))return{passed:true,reason:'short proper noun or acronym'}
-  const english=new Set(['a','an','and','are','as','at','be','but','by','for','from','give','he','her','him','his','i','in','is','it','its','low','memory','not','of','on','or','our','she','the','their','there','they','this','to','was','we','when','where','with','you','your'])
+  const english=new Set(['a','an','and','are','as','at','be','but','by','for','from','give','he','her','him','his','i','in','is','it','its','low','memory','not','of','on','or','our','she','the','their','there','they','this','to','was','we','when','where','with','you','your','shall','will','would','have','has','had','been','were','that','what','yet','said','my','me','if','no','all','do'])
   const german=new Set(['aber','als','auf','aus','bei','das','dem','den','der','des','die','durch','ein','eine','einem','einen','einer','er','es','für','hat','ich','ihm','in','ist','kein','keine','man','mit','nicht','oder','sein','sie','sind','und','von','war','wie','wir','wo','zu','zum','zur'])
   // Contractions such as it's, you're, don't, I'm are English-only evidence.
   const englishContraction=/^[a-z]+'(?:s|re|ll|ve|d|m|t)$|^[a-z]+n't$/
@@ -98,9 +102,10 @@ export function validateCustomerTranslationNotes(notes:TranslationNotesV1,input:
   const allowlisted=new Set([...(input.approvedSourceTerms||[]),input.authoritativeSourceTitle||''].map(value=>normalizedExact(value).toLocaleLowerCase()).filter(Boolean))
   for(const entry of notes.sections.flatMap(section=>section.entries)){
     const source=normalizedExact(entry.source),target=normalizedExact(entry.target)
-    const language=englishSourceLanguageResult(source,allowlisted)
+    const linked=source.length>0&&sourceCorpus.includes(source)
+    const language=englishSourceLanguageResult(source,allowlisted,linked)
     if(!language.passed)errors.push(`Customer Notes source is not English: ${entry.source.slice(0,80)} (${language.reason})`)
-    if(!sourceCorpus.includes(source)&&!allowlisted.has(source.toLocaleLowerCase()))errors.push(`Customer Notes source is not linked to the author manuscript: ${entry.source.slice(0,80)}`)
+    if(!linked&&!allowlisted.has(source.toLocaleLowerCase()))errors.push(`Customer Notes source is not linked to the author manuscript: ${entry.source.slice(0,80)}`)
     if(!finalText.includes(target))errors.push(`Customer Notes final wording is not an exact delivered substring: ${entry.target.slice(0,80)}`)
   }
   return errors
