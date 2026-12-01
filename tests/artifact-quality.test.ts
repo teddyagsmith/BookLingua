@@ -345,8 +345,20 @@ test('customer Notes language check ignores words shared by English and German a
   assert.ok(!errors.some(error=>/not English/.test(error)),errors.join('; '))
   const german='Ich weiß nicht, wo er ist.'
   const germanNotes:any={schemaVersion:'1.0',language:'fr',approach:'Source to final.',sections:[{id:'x',title:'X',entries:[{source:german,target:'Une cible.',reason:'Specific reason for the decision.'}]}]}
-  const germanErrors=validateCustomerTranslationNotes(germanNotes,{sourceTexts:[german],finalText:'Une cible.'})
+  const germanErrors=validateCustomerTranslationNotes(germanNotes,{sourceTexts:[english],finalText:'Une cible.'})
   assert.ok(germanErrors.some(error=>/not English/.test(error)))
+})
+
+test('customer Notes accept verbatim manuscript lines that contain German-looking words',()=>{
+  const english="\"Your sons shall die yet, Admiral,\" Matilda shouted."
+  const notes:any={schemaVersion:'1.0',language:'es-es',approach:'Source to final.',sections:[{id:'x',title:'X',entries:[{source:english,target:'Destino.',reason:'Specific reason for the decision.'}]}]}
+  const errors=validateCustomerTranslationNotes(notes,{sourceTexts:['Before. '+english+' After.'],finalText:'Destino.'})
+  assert.ok(!errors.some(error=>/not English|not linked/.test(error)),errors.join('; '))
+  // The same German-looking text that is NOT in the manuscript still fails closed.
+  const draft:any={schemaVersion:'1.0',language:'es-es',approach:'Source to final.',sections:[{id:'x',title:'X',entries:[{source:'Die Söhne sterben',target:'Destino.',reason:'Specific reason for the decision.'}]}]}
+  const draftErrors=validateCustomerTranslationNotes(draft,{sourceTexts:[english],finalText:'Destino.'})
+  assert.ok(draftErrors.some(error=>/not English/.test(error)))
+  assert.ok(draftErrors.some(error=>/not linked/.test(error)))
 })
 
 test('translation notes reject long source quotes and stock template reasons',()=>{

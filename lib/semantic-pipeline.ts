@@ -181,7 +181,9 @@ export const PIPELINE_OUTPUT_VERSION = 'output-v15-epub-language-and-dropcap-gat
 // v20 removes stray spaces before punctuation during typography normalisation
 // (PR #35); builds that failed SPACED_PUNCTUATION under v19 must get a new build
 // generation instead of colliding with their immutable failed validation report.
-export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v20'
+// v21 treats verbatim author-manuscript quotations in Customer Notes as English
+// source (no word-list false positives such as "die"), so failed builds re-run.
+export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v21'
 
 export function readerRegisterNarrationText(nodes:SemanticDocumentV2['nodes']):string{
   const genericLabels=/^(?:note|exercise|example|warning|tip|step|question|answer|summary|remember)$/i
