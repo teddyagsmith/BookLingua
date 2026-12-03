@@ -51,7 +51,6 @@ import { recordModelTelemetry } from './model-telemetry'
 import { assertSourceAwareDuplicateParity, assertSourceAwareHeadingDuplicateParity } from './semantic-duplicate-validation'
 import { EDITORIAL_PROMPT_VERSION, TRANSLATION_PROMPT_VERSION } from './editorial-prompt'
 import { applyVerifiedPtBrReaderRegisterRepairs, normalizeTypography } from './typography'
-import { normalizeDialogueTypography } from './dialogue-normalizer'
 import { scotsGaelicEditorialGuidance } from './scots-gaelic'
 import { ReaderRegister, resolveReaderRegister, readerRegisterPromptLine } from './reader-register'
 import { checkDeliveredDocx, checkFinalReviewWordParity, describeFailures, inspectDeliveredDocx } from './delivery-contract'
@@ -334,8 +333,8 @@ export function stripLeakedSourcePageMarkers(value:string):string{return value.r
 function normalizePassTypography(nodes: SemanticDocumentV2['nodes'], language: string): SemanticDocumentV2['nodes'] {
   return nodes.map(node => node.translatedText
     ? { ...node, translatedText: language.toLocaleLowerCase().startsWith('de')
-      ? stripLeakedSourcePageMarkers(normalizeGermanTerminology(normalizeDialogueTypography(normalizeTypography(node.translatedText, language), language)))
-      : stripLeakedSourcePageMarkers(normalizeDialogueTypography(normalizeTypography(node.translatedText, language), language)) }
+      ? stripLeakedSourcePageMarkers(normalizeGermanTerminology(normalizeTypography(node.translatedText, language)))
+      : stripLeakedSourcePageMarkers(normalizeTypography(node.translatedText, language)) }
     : node)
     .map(node => node.translatedText
       ? { ...node, translatedText: applyVerifiedPtBrReaderRegisterRepairs(node.translatedText, language) }
@@ -347,9 +346,8 @@ async function runBatchedPass(input: SemanticPipelineInput, authoritative: Seman
   const batches = createDeterministicSemanticBatches(authoritative, input.maxBatchOutputWords)
   assertCompleteBatchCoverage(authoritative, batches)
   const documentInput = createNodeTranslationInput(authoritative)
-  // The source-bound dialect rule becomes part of the effective brief/fingerprint.
-  // This prevents a pre-rule cache entry from being replayed for a Witch manuscript.
-  const scotsGuidance=scotsGaelicEditorialGuidance(authoritative.map(node=>node.sourceText).join('\n'))
+  // The author-approved dialect rule is opt-in by order, never inferred from text.
+  const scotsGuidance=scotsGaelicEditorialGuidance(input.orderId)
   const effectiveBrief=scotsGuidance ? {...input.brief,authorGlossary:[input.brief.authorGlossary,scotsGuidance.trim()].filter(Boolean).join('\n\n')} : input.brief
   const briefFingerprint = translationBriefFingerprint(effectiveBrief)
   const translatedByBatch: Array<SemanticDocumentV2['nodes']> = new Array(batches.length)
