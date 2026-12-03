@@ -12,8 +12,8 @@ import path from 'node:path'
 import { forbiddenScotsLeak, requiredScotsTerms, validateScotsGaelicRepair } from '../lib/scots-gaelic'
 
 const ORDERS={
-  rescue:'56537e46',
-  condemn:'c79ffb94',
+  rescue:'56537e46-54e8-4770-a37b-0960e82455ba',
+  condemn:'c79ffb94-1844-4197-9373-aacf7a01b3e2',
 } as const
 const LANGUAGES=['de','es-es','es-latam','fr','pt-br'] as const
 const db=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,{auth:{persistSession:false}})
