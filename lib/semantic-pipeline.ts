@@ -349,7 +349,7 @@ async function runBatchedPass(input: SemanticPipelineInput, authoritative: Seman
   const documentInput = createNodeTranslationInput(authoritative)
   // The source-bound dialect rule becomes part of the effective brief/fingerprint.
   // This prevents a pre-rule cache entry from being replayed for a Witch manuscript.
-  const scotsGuidance=scotsGaelicEditorialGuidance(authoritative.map(node=>node.sourceText).join('\n'))
+  const scotsGuidance=scotsGaelicEditorialGuidance(input.orderId)
   const effectiveBrief=scotsGuidance ? {...input.brief,authorGlossary:[input.brief.authorGlossary,scotsGuidance.trim()].filter(Boolean).join('\n\n')} : input.brief
   const briefFingerprint = translationBriefFingerprint(effectiveBrief)
   const translatedByBatch: Array<SemanticDocumentV2['nodes']> = new Array(batches.length)
