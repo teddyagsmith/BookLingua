@@ -28,30 +28,30 @@ function isFlagged(node:Node){
   const missing=requiredScotsTerms(node.sourceText).some(term=>!new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\b`,'i').test(node.translatedText||''))
   return missing||Boolean(forbiddenScotsLeak(node.translatedText||''))
 }
-function nonDialectTokenChangeCount(before:string,after:string){
-  // This is a conservative deterministic tripwire: a repair that rewrites a sentence
-  // rather than changing a few dialect-bearing tokens is rejected and retried.
-  const left=before.match(/[\p{L}]+|[^\s\p{L}]+/gu)||[],right=after.match(/[\p{L}]+|[^\s\p{L}]+/gu)||[]
-  let prefix=0;while(prefix<left.length&&prefix<right.length&&left[prefix]===right[prefix])prefix++
-  let suffix=0;while(suffix<left.length-prefix&&suffix<right.length-prefix&&left[left.length-1-suffix]===right[right.length-1-suffix])suffix++
-  return (left.length-prefix-suffix)+(right.length-prefix-suffix)
-}
 async function repair(source:string,before:string,language:string){
+  let lastReason='no model output'
   for(let attempt=1;attempt<=3;attempt++){
     const response=await anthropic.messages.create({
       model:'claude-sonnet-5',max_tokens:1200,
-      system:'You are an exacting literary copy editor. Return JSON only: {"after":"..."}. Never explain.',
-      messages:[{role:'user',content:`Target language: ${language}\nSOURCE: ${JSON.stringify(source)}\nCURRENT TRANSLATION: ${JSON.stringify(before)}\n\nRepair only the author-approved Scots/Gaelic handling. Keep aye/Aye, wee, bairn(s), wean(s), lass/lassie, laird, wheest, handfast, all Gaelic, and only the whole phrases “Dinnae fash (yourself)”, “I dinnae ken”, “Ye ken”, “Puir man” exactly as written when present in source. Translate all other Scots contractions (including dinnae/dinna, canna/cannae, couldna, haena, isna, shouldna, willnae, wouldnae/wouldna, didnae, doesnae, wasnae, ken/kent outside those phrases) and any other leaked English fragment. Do not alter an in-book glossary definition. Change nothing except dialect words and the immediately necessary target-language article/agreement. Preserve all other wording and punctuation exactly.`}],
+      system:'You are an exacting literary copy editor. Return JSON only: {"replacements":[{"before":"exact current substring","after":"replacement"}]}. Never explain.',
+      messages:[{role:'user',content:`Target language: ${language}\nSOURCE: ${JSON.stringify(source)}\nCURRENT TRANSLATION: ${JSON.stringify(before)}\n\nRepair only the author-approved Scots/Gaelic handling. Return 1–3 short exact substring replacements; never return a whole rewritten sentence. Each before value must copy a contiguous substring from CURRENT TRANSLATION exactly. Keep aye/Aye, wee, bairn(s), wean(s), lass/lassie, laird, wheest, handfast, all Gaelic, and only the whole phrases “Dinnae fash (yourself)”, “I dinnae ken”, “Ye ken”, “Puir man” exactly as written when present in source. Translate all other Scots contractions (including dinnae/dinna, canna/cannae, couldna, haena, isna, shouldna, willnae, wouldnae/wouldna, didnae, doesnae, wasnae, ken/kent outside those phrases) and any other leaked English fragment. Do not alter an in-book glossary definition. Do not change punctuation, word order, or any other wording. Article/agreement adjustments must be inside a short replacement span.`}],
     })
     const text=response.content.find(block=>block.type==='text')
     if(!text||text.type!=='text')throw new Error('Repair model returned no text')
-    const after=String(JSON.parse(text.text.replace(/^```json\s*|\s*```$/g,'')).after||'')
-    if(!after.trim())continue
-    try{validateScotsGaelicRepair(source,after)}catch{continue}
-    if(nonDialectTokenChangeCount(before,after)>18)continue
+    const replacements=JSON.parse(text.text.replace(/^```json\s*|\s*```$/g,'')).replacements as Array<{before?:string;after?:string}>
+    if(!Array.isArray(replacements)||replacements.length<1||replacements.length>3){lastReason='invalid replacement count';continue}
+    let after=before
+    let valid=true
+    for(const replacement of replacements){
+      const old=String(replacement.before||''),next=String(replacement.after||'')
+      if(!old||!next||old===next||old.split(/\s+/).length>12||next.split(/\s+/).length>12||after.split(old).length!==2){valid=false;break}
+      after=after.replace(old,next)
+    }
+    if(!valid){lastReason='replacement was not one short exact current-text span';continue}
+    try{validateScotsGaelicRepair(source,after)}catch(error){lastReason=error instanceof Error?error.message:'Scots validation failed';continue}
     return after
   }
-  throw new Error('Repair rejected after three deterministic validation attempts')
+  throw new Error(`Repair rejected after three deterministic validation attempts: ${lastReason}`)
 }
 async function currentPass2(orderId:string,language:string){
   const {data:manifest,error:manifestError}=await db.from('package_manifests').select('build_id').eq('order_id',orderId).eq('language',language).eq('status','pass').order('created_at',{ascending:false}).limit(1).single()
