@@ -37,7 +37,7 @@ function nonDialectTokenChangeCount(before:string,after:string){
 async function repair(source:string,before:string,language:string){
   for(let attempt=1;attempt<=3;attempt++){
     const response=await anthropic.messages.create({
-      model:'claude-sonnet-5',max_tokens:1200,temperature:0,
+      model:'claude-sonnet-5',max_tokens:1200,
       system:'You are an exacting literary copy editor. Return JSON only: {"after":"..."}. Never explain.',
       messages:[{role:'user',content:`Target language: ${language}\nSOURCE: ${JSON.stringify(source)}\nCURRENT TRANSLATION: ${JSON.stringify(before)}\n\nRepair only the author-approved Scots/Gaelic handling. Keep aye/Aye, wee, bairn(s), wean(s), lass/lassie, laird, wheest, handfast, all Gaelic, and only the whole phrases “Dinnae fash (yourself)”, “I dinnae ken”, “Ye ken”, “Puir man” exactly as written when present in source. Translate all other Scots contractions (including dinnae/dinna, canna/cannae, couldna, haena, isna, shouldna, willnae, wouldnae/wouldna, didnae, doesnae, wasnae, ken/kent outside those phrases) and any other leaked English fragment. Do not alter an in-book glossary definition. Change nothing except dialect words and the immediately necessary target-language article/agreement. Preserve all other wording and punctuation exactly.`}],
     })
