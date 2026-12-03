@@ -38,9 +38,14 @@ function apply(before:string,replacements:Replacement[]){
   return after
 }
 async function repair(source:string,before:string,language:string,kinds:WitchRepairKind[]){
+  // Dialogue/quote work is exactly one call per node. A Scots repair may retry because
+  // its lexical preservation contract has independent required-term postconditions.
+  const attempts=kinds.includes('scots')?3:1
+  let lastError='no model output'
+  for(let attempt=1;attempt<=attempts;attempt++)try{
   const response=await anthropic.messages.create({model:'claude-sonnet-5',max_tokens:1200,
     system:'You are an exacting literary copy editor. Return JSON only: {"replacements":[{"before":"exact current substring","after":"replacement"}]}. Never explain.',
-    messages:[{role:'user',content:`Target language: ${language}\nSOURCE: ${JSON.stringify(source)}\nCURRENT TRANSLATION: ${JSON.stringify(before)}\nFIXES: ${JSON.stringify(kinds)}\n\n${instructions(kinds,language,source)}\n\nReturn 1–6 exact short substring replacements. Every before value must occur exactly once in CURRENT TRANSLATION. Do not rewrite any sentence. ${punctuationOnly(kinds)?'This is punctuation-only: every letter and word must remain identical.':''}`}],})
+    messages:[{role:'user',content:`Target language: ${language}\nSOURCE: ${JSON.stringify(source)}\nCURRENT TRANSLATION: ${JSON.stringify(before)}\nFIXES: ${JSON.stringify(kinds)}\n\n${instructions(kinds,language,source)}\n\nReturn 1–6 exact short substring replacements. Every before value must occur exactly once in CURRENT TRANSLATION. Do not rewrite any sentence. ${kinds.includes('scots')?`The final text MUST contain every required preserved term exactly: ${JSON.stringify(requiredScotsTerms(source))}.`:''} ${punctuationOnly(kinds)?'This is punctuation-only: every letter and word must remain identical.':''}`}],})
   const text=response.content.find(block=>block.type==='text')
   if(!text||text.type!=='text')throw new Error('Repair model returned no text')
   const replacements=JSON.parse(text.text.replace(/^```json\s*|\s*```$/g,'')).replacements as Replacement[]
@@ -48,6 +53,8 @@ async function repair(source:string,before:string,language:string,kinds:WitchRep
   if(punctuationOnly(kinds))assertPunctuationOnlyRepair(before,after)
   if(kinds.includes('scots'))validateScotsGaelicRepair(source,after)
   return after
+  }catch(error){lastError=error instanceof Error?error.message:'unknown repair failure'}
+  throw new Error(`Repair rejected after ${attempts} attempt(s): ${lastError}`)
 }
 async function currentPass2(orderId:string,language:string){
   const {data:manifest,error:manifestError}=await db.from('package_manifests').select('build_id').eq('order_id',orderId).eq('language',language).eq('status','pass').order('created_at',{ascending:false}).limit(1).single()
