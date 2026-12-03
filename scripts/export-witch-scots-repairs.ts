@@ -20,7 +20,9 @@ const db=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.SUPABASE
 const anthropic=new Anthropic({apiKey:process.env.ANTHROPIC_API_KEY!})
 type Node={id:string;sourceText:string;translatedText:string|null}
 
-function isGlossary(source:string,translation:string){return /\b(?:canna|cannae|dinnae|dinna)\s*[–—-]/i.test(source)&&/[–—-]/.test(translation)}
+// Rescue's in-book glossary contains several dialect-word definitions (not only
+// “canna – no puede”). They are reference entries, never translated prose.
+function isGlossary(source:string,translation:string){return /^\s*(?:aye|wee|bairns?|weans?|lassie?|laird|wheest|handfast|dinnae|dinna|cannae|canna|couldna|haena|isna|shouldna|willnae|wouldnae|wouldna|didnae|doesnae|wasnae|kent|ken)\s*[–—-]/i.test(source)&&/[–—-]/.test(translation)}
 function isFlagged(node:Node){
   if(isGlossary(node.sourceText,node.translatedText||''))return false
   const missing=requiredScotsTerms(node.sourceText).some(term=>!new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\b`,'i').test(node.translatedText||''))
