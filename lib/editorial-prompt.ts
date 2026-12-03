@@ -12,8 +12,8 @@
  * prompt actually re-runs instead of silently returning the previous output. Bumping one
  * pass leaves the other pass's cached work intact.
  */
-export const TRANSLATION_PROMPT_VERSION = 'translation-v4-german-highschool-standard'
-export const EDITORIAL_PROMPT_VERSION = 'editorial-v5-explanations-german-highschool'
+export const TRANSLATION_PROMPT_VERSION = 'translation-v5-dialogue-scots-gaelic'
+export const EDITORIAL_PROMPT_VERSION = 'editorial-v6-dialogue-scots-gaelic'
 
 const TRANSLATION_CONTRACT =
   'Return only valid JSON matching the supplied schema. Preserve every node id and order exactly. Translate all textual node values; never omit or add nodes.'
@@ -45,6 +45,7 @@ Correct without hesitation:
 - Register drift: hold the form of address given below across the whole book. Do not infer it from the surrounding text; a batch that is internally consistent can still be wrong for the book.
 - Terminology drift: the same concept keeps the same term throughout
 - Meaning errors against the supplied source text${stableTerminology}
+- Direct-speech typography: Spanish (Spain/LatAm) and Brazilian Portuguese use a raya (—) for every spoken line; Spanish nested quotations use “...”. French outer dialogue uses « ... » with its existing no-break inner spaces, nested quotations use “...”, and an attribution comma follows the closing guillemet (« Texte », dit-il). Never use straight ASCII quotation marks for dialogue.
 
 Preserve exactly:
 - The author's meaning, voice, humour, emphasis and deliberate roughness. You are correcting the translation, not improving the author.

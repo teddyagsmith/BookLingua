@@ -51,6 +51,8 @@ import { recordModelTelemetry } from './model-telemetry'
 import { assertSourceAwareDuplicateParity, assertSourceAwareHeadingDuplicateParity } from './semantic-duplicate-validation'
 import { EDITORIAL_PROMPT_VERSION, TRANSLATION_PROMPT_VERSION } from './editorial-prompt'
 import { applyVerifiedPtBrReaderRegisterRepairs, normalizeTypography } from './typography'
+import { normalizeDialogueTypography } from './dialogue-normalizer'
+import { scotsGaelicEditorialGuidance } from './scots-gaelic'
 import { ReaderRegister, resolveReaderRegister, readerRegisterPromptLine } from './reader-register'
 import { checkDeliveredDocx, checkFinalReviewWordParity, describeFailures, inspectDeliveredDocx } from './delivery-contract'
 import { applyBookWideExplanatoryNotes, VerifiedExplanatoryNote } from './explanatory-notes'
@@ -183,7 +185,9 @@ export const PIPELINE_OUTPUT_VERSION = 'output-v15-epub-language-and-dropcap-gat
 // generation instead of colliding with their immutable failed validation report.
 // v21 treats verbatim author-manuscript quotations in Customer Notes as English
 // source (no word-list false positives such as "die"), so failed builds re-run.
-export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v21'
+// v22 adds source-aware Scots/Gaelic preservation plus deterministic dialogue
+// typography normalisation. Existing artifacts must be rebuilt, never reused.
+export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v22'
 
 export function readerRegisterNarrationText(nodes:SemanticDocumentV2['nodes']):string{
   const genericLabels=/^(?:note|exercise|example|warning|tip|step|question|answer|summary|remember)$/i
@@ -275,7 +279,7 @@ async function storeValidated(input: SemanticPipelineInput, buildId: string, typ
   return storeImmutableArtifact({ supabase: input.supabase, orderId: input.orderId, language: input.language, buildId, type, filename, buffer, schemaVersion: 'semantic-v2', validationStatus, validationReportId: reportId })
 }
 
-async function cachedTranslation(input: SemanticPipelineInput, batch: NodeTranslationInput, pass: 1|2, batchIndex: number, batchCount: number, batchId: string, authoritativeNodes: SemanticDocumentV2['nodes']): Promise<SemanticDocumentV2['nodes']> {
+async function cachedTranslation(input: SemanticPipelineInput, brief: TranslationBriefV1, batch: NodeTranslationInput, pass: 1|2, batchIndex: number, batchCount: number, batchId: string, authoritativeNodes: SemanticDocumentV2['nodes']): Promise<SemanticDocumentV2['nodes']> {
   const modelProvider = input.modelProvider || BOOKLINGUA_MODEL_CONFIG.provider
   const modelId = pass === 1
     ? input.translationModel || BOOKLINGUA_MODEL_CONFIG.translation
@@ -290,8 +294,8 @@ async function cachedTranslation(input: SemanticPipelineInput, batch: NodeTransl
       requestIdentity:`${batchId}:cache-hit`,provider:modelProvider,modelId,success:true,inputTokens:0,outputTokens:0,cacheStatus:'hit'})
     return validateAndMergeNodeOutput(authoritativeNodes, JSON.parse(existing.content), batch.sourceFingerprint)
   }
-  const readerRegister = resolveReaderRegister({ brief: input.brief, genre: input.genre, language: input.language })
-  const operation=()=>input.translate(batch,{pass,language:input.language,brief:input.brief,genre:input.genre,
+  const readerRegister = resolveReaderRegister({ brief, genre: input.genre, language: input.language })
+  const operation=()=>input.translate(batch,{pass,language:input.language,brief,genre:input.genre,
     readerRegister,readerRegisterPrompt:readerRegisterPromptLine(input.language,readerRegister),batchId,batchIndex,batchCount})
   const output = input.runBatch
     ? await input.runBatch({pass,batchIndex,batchCount,batchId},operation)
@@ -330,8 +334,8 @@ export function stripLeakedSourcePageMarkers(value:string):string{return value.r
 function normalizePassTypography(nodes: SemanticDocumentV2['nodes'], language: string): SemanticDocumentV2['nodes'] {
   return nodes.map(node => node.translatedText
     ? { ...node, translatedText: language.toLocaleLowerCase().startsWith('de')
-      ? stripLeakedSourcePageMarkers(normalizeGermanTerminology(normalizeTypography(node.translatedText, language)))
-      : stripLeakedSourcePageMarkers(normalizeTypography(node.translatedText, language)) }
+      ? stripLeakedSourcePageMarkers(normalizeGermanTerminology(normalizeDialogueTypography(normalizeTypography(node.translatedText, language), language)))
+      : stripLeakedSourcePageMarkers(normalizeDialogueTypography(normalizeTypography(node.translatedText, language), language)) }
     : node)
     .map(node => node.translatedText
       ? { ...node, translatedText: applyVerifiedPtBrReaderRegisterRepairs(node.translatedText, language) }
@@ -343,7 +347,11 @@ async function runBatchedPass(input: SemanticPipelineInput, authoritative: Seman
   const batches = createDeterministicSemanticBatches(authoritative, input.maxBatchOutputWords)
   assertCompleteBatchCoverage(authoritative, batches)
   const documentInput = createNodeTranslationInput(authoritative)
-  const briefFingerprint = translationBriefFingerprint(input.brief)
+  // The source-bound dialect rule becomes part of the effective brief/fingerprint.
+  // This prevents a pre-rule cache entry from being replayed for a Witch manuscript.
+  const scotsGuidance=scotsGaelicEditorialGuidance(authoritative.map(node=>node.sourceText).join('\n'))
+  const effectiveBrief=scotsGuidance ? {...input.brief,authorGlossary:[input.brief.authorGlossary,scotsGuidance.trim()].filter(Boolean).join('\n\n')} : input.brief
+  const briefFingerprint = translationBriefFingerprint(effectiveBrief)
   const translatedByBatch: Array<SemanticDocumentV2['nodes']> = new Array(batches.length)
   const concurrency = Math.max(1, Math.min(4, input.maxBatchConcurrency ?? 3))
   let nextBatch = 0
@@ -368,7 +376,7 @@ async function runBatchedPass(input: SemanticPipelineInput, authoritative: Seman
       schemaVersion: batchInput.schemaVersion,
     })
       try {
-        translatedByBatch[index] = await cachedTranslation(input, batchInput, pass, batch.index, batches.length, batchId, batch.nodes)
+        translatedByBatch[index] = await cachedTranslation(input, effectiveBrief, batchInput, pass, batch.index, batches.length, batchId, batch.nodes)
       } catch (error) {
         stopped = true
         throw error
