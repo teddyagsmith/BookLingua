@@ -23,7 +23,13 @@ export function hasSourceNestedSingleQuote(source:string){
 }
 
 export function hasReversedNestedTargetQuote(value:string){
-  return /«[^»\n]*»[^«\n]*«[^»\n]*»/.test(value)
+  // A normal run of French dialogue is also «... » narration «... ».
+  // The broken shape is an inner opening quote rendered as a closing guillemet:
+  // « ... : »Inner text ... « ... ».  In particular, the internal » opens a
+  // word immediately; normal French closes have a space/narration after them
+  // and Spanish closures are followed by punctuation.  The source gate below
+  // remains mandatory in repairKinds.
+  return /«[^»\n]*»\p{L}[^«\n]*«[^»\n]*»/u.test(value)
 }
 
 export function hasFrenchIncisoComma(value:string){
