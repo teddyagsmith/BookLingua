@@ -11,7 +11,7 @@
  * Everything else is unchanged from the original.
  */
 
-import { execSync } from 'child_process'
+import { execFileSync } from 'child_process'
 import { Segment } from './extract-segments'
 
 export interface ValidationIssue {
@@ -75,7 +75,7 @@ print(json.dumps({'count': len(foreign), 'samples': foreign[:3]}))
 `
 
   try {
-    const result = execSync(`python3 -c "${pythonScript.replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`, {
+    const result = execFileSync('python3', ['-c', pythonScript], {
       input: translatedText,
       encoding: 'utf-8',
       timeout: 15000,

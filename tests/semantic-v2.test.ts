@@ -269,6 +269,22 @@ test('EPUB navigation uses the anchored styled chapter title and keeps opening b
   assert.doesNotMatch(toc,/CAPÍTULO 5<\/a>/)
 })
 
+test('DOCX-derived EPUB anchors an authoritative title that appears in navigation',()=>{
+  const document=parseSemanticTxt('The front matter begins without a heading.\n# Chapter 1\nBody.', 'docx-title-anchor')
+  document.sourceFormat='docx'
+  document.nodes.forEach(node=>{node.translatedText=({
+    'The front matter begins without a heading.':'Der Vorspann beginnt ohne Überschrift.',
+    'Chapter 1':'Kapitel 1',
+    'Body.':'Text.'
+  } as Record<string,string>)[node.sourceText]||node.sourceText})
+  const output:any=new AdmZip(buildSemanticEpubFromDocument(document,'Der Hexenprozess','de','Autor','edition'))
+  const nav=output.getEntry('OPS/nav.xhtml').getData().toString(),body=output.getEntry('OPS/c1.xhtml').getData().toString()
+  assert.match(nav,/<a href="c1\.xhtml#title-page">Der Hexenprozess<\/a>/)
+  assert.match(body,/<h1 id="title-page">Der Hexenprozess<\/h1>/)
+  const validation=validateArtifact(output.toBuffer(),'epub',{expectedLanguage:'de',expectedCreator:'Autor'})
+  assert.ok(!validation.errors.some(error=>error.code==='EPUB_NAV_TEXT_MISMATCH'),JSON.stringify(validation.errors))
+})
+
 test('EPUB customer gate blocks wrong metadata, untranslated nav, and missing content headings',()=>{
   const zip:any=new AdmZip();zip.addFile('mimetype',Buffer.from('application/epub+zip'));zip.getEntry('mimetype').header.method=0
   zip.addFile('META-INF/container.xml',Buffer.from('<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>'))

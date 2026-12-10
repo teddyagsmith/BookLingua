@@ -186,7 +186,7 @@ export const PIPELINE_OUTPUT_VERSION = 'output-v15-epub-language-and-dropcap-gat
 // source (no word-list false positives such as "die"), so failed builds re-run.
 // v22 adds source-aware Scots/Gaelic preservation plus deterministic dialogue
 // typography normalisation. Existing artifacts must be rebuilt, never reused.
-export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v22'
+export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v23'
 
 export function readerRegisterNarrationText(nodes:SemanticDocumentV2['nodes']):string{
   const genericLabels=/^(?:note|exercise|example|warning|tip|step|question|answer|summary|remember)$/i
