@@ -684,11 +684,17 @@ export function buildSemanticEpubFromDocument(document: SemanticDocumentV2, titl
     if (node.type === 'heading' && node.headingLevel === 1 || !chapters.length) chapters.push({ id: `c${chapters.length + 1}`, title: node.type === 'heading' ? node.translatedText! : title, nodes: [] })
     chapters[chapters.length - 1].nodes.push(node)
   }
+  // A DOCX can begin with unstyled title-page text. The generated navigation
+  // uses the authoritative title for that first section, so emit the same
+  // reader-visible heading and anchor in the spine rather than weakening the
+  // navigation/content correspondence gate.
+  const firstChapterNeedsTitleAnchor=chapters[0]?.nodes[0]?.type!=='heading'
   for (const chapter of chapters) {
-    const body = chapter.nodes.map(n => n.type === 'heading' ? `<h${Math.min(6,n.headingLevel||1)}>${escapeXml(n.translatedText!)}</h${Math.min(6,n.headingLevel||1)}>` : `<p>${escapeXml(n.translatedText!)}</p>`).join('')
+    const titleAnchor=firstChapterNeedsTitleAnchor&&chapter===chapters[0]?`<h1 id="title-page">${escapeXml(title)}</h1>`:''
+    const body = titleAnchor+chapter.nodes.map(n => n.type === 'heading' ? `<h${Math.min(6,n.headingLevel||1)}>${escapeXml(n.translatedText!)}</h${Math.min(6,n.headingLevel||1)}>` : `<p>${escapeXml(n.translatedText!)}</p>`).join('')
     zip.addFile(`OPS/${chapter.id}.xhtml`, Buffer.from(`<html xmlns="http://www.w3.org/1999/xhtml" lang="${escapeXml(language)}" xml:lang="${escapeXml(language)}"><head><title>${escapeXml(chapter.title)}</title></head><body lang="${escapeXml(language)}">${body}</body></html>`))
   }
-  const nav = `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${escapeXml(language)}" xml:lang="${escapeXml(language)}"><head><title>Contents</title></head><body lang="${escapeXml(language)}"><nav epub:type="toc" id="toc"><ol>${chapters.map(c=>`<li><a href="${c.id}.xhtml">${escapeXml(c.title)}</a></li>`).join('')}</ol></nav></body></html>`
+  const nav = `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${escapeXml(language)}" xml:lang="${escapeXml(language)}"><head><title>Contents</title></head><body lang="${escapeXml(language)}"><nav epub:type="toc" id="toc"><ol>${chapters.map((c,index)=>`<li><a href="${c.id}.xhtml${firstChapterNeedsTitleAnchor&&index===0?'#title-page':''}">${escapeXml(c.title)}</a></li>`).join('')}</ol></nav></body></html>`
   zip.addFile('OPS/nav.xhtml', Buffer.from(nav))
   const manifest = `${chapters.map(c=>`<item id="${c.id}" href="${c.id}.xhtml" media-type="application/xhtml+xml"/>`).join('')}<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>`
   const spine = chapters.map(c=>`<itemref idref="${c.id}"/>`).join('')
