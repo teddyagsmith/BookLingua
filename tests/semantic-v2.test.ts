@@ -281,7 +281,7 @@ test('DOCX-derived EPUB anchors an authoritative title that appears in navigatio
   const nav=output.getEntry('OPS/nav.xhtml').getData().toString(),body=output.getEntry('OPS/c1.xhtml').getData().toString()
   assert.match(nav,/<a href="c1\.xhtml#title-page">Der Hexenprozess<\/a>/)
   assert.match(body,/<h1 id="title-page">Der Hexenprozess<\/h1>/)
-  const validation=validateArtifact(output.toBuffer(),'epub',{expectedLanguage:'de',expectedAuthor:'Autor'})
+  const validation=validateArtifact(output.toBuffer(),'epub',{expectedLanguage:'de',expectedCreator:'Autor'})
   assert.ok(!validation.errors.some(error=>error.code==='EPUB_NAV_TEXT_MISMATCH'),JSON.stringify(validation.errors))
 })
 
