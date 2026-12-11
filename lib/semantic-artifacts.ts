@@ -45,6 +45,30 @@ export function epubEmphasisByLocation(source: Buffer): Map<string, EmphasisRun[
   return result
 }
 
+/** Recover the aligned runs actually written to a Final DOCX, keyed back to its
+ * semantic nodes. This lets a DOCX-origin dual-format build carry the same
+ * italic/bold spans into its generated EPUB. */
+export function docxEmphasisByLocation(source:Buffer,document:SemanticDocumentV2):Map<string,EmphasisRun[]>{
+  const zip:any=new AdmZip(source),xml=zip.getEntry('word/document.xml')?.getData().toString('utf8')||''
+  const paragraphs=(Array.from(xml.matchAll(/<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g)) as RegExpMatchArray[]).map(match=>{
+    const runs=(Array.from(match[1].matchAll(/<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g)) as RegExpMatchArray[]).map(run=>({
+      text:decodeXml((Array.from(run[1].matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g)) as RegExpMatchArray[]).map(text=>text[1]).join('')),
+      italic:/<w:i(?:\s[^>]*)?\/?\s*>/.test(run[1]),bold:/<w:b(?:\s[^>]*)?\/?\s*>/.test(run[1]),superscript:/<w:vertAlign\b[^>]*w:val=["']superscript["']/.test(run[1]),
+    })).filter(run=>run.text)
+    return {text:runs.map(run=>run.text).join(''),runs}
+  })
+  const normal=(value:string)=>decodeVisibleEntities(value).replace(/\s+/g,' ').trim()
+  const result=new Map<string,EmphasisRun[]>();let cursor=0
+  for(const node of document.nodes){
+    const expected=normal(node.translatedText||'')
+    while(cursor<paragraphs.length&&normal(paragraphs[cursor].text)!==expected)cursor++
+    if(cursor>=paragraphs.length)break
+    const runs=paragraphs[cursor++].runs
+    if(runs.some(run=>run.italic||run.bold||run.superscript))result.set(node.sourceLocation,runs)
+  }
+  return result
+}
+
 function nodeParagraph(node: SemanticNodeV2, text: string, runs?: TextRun[], index = 0): Paragraph {
   text = decodeVisibleEntities(text)
   if (node.type === 'heading') return new Paragraph({
@@ -305,6 +329,50 @@ function decodeXml(text: string): string {
 function replaceDocxParagraphText(inner: string, translated: string): string {
   const textPattern=/<w:t\b([^>]*)>([\s\S]*?)<\/w:t>/g
   const matches=Array.from(inner.matchAll(textPattern))
+  const styledRuns:EmphasisRun[]=matches.map(match=>{
+    const start=inner.lastIndexOf('<w:r',match.index),end=inner.indexOf('</w:r>',match.index)
+    const run=start>=0&&end>=0?inner.slice(start,end):''
+    return {text:decodeXml(match[2]),italic:/<w:i(?:\s[^>]*)?\/?\s*>/.test(run),bold:/<w:b(?:\s[^>]*)?\/?\s*>/.test(run)}
+  })
+  const distributed=distributeEmphasis(styledRuns,translated)
+  if(distributed){
+    // Allocate within a same-style group only.  Formatting boundaries now follow
+    // the aligned target span; Word's arbitrary source run fragmentation cannot
+    // shift italic/bold onto an adjacent translated word.
+    const style=(run:EmphasisRun)=>`${run.italic?'i':''}${run.bold?'b':''}${run.superscript?'s':''}`
+    const values=Array(matches.length).fill('') as string[]
+    let sourceAt=0,targetAt=0
+    while(sourceAt<styledRuns.length&&targetAt<distributed.length){
+      const sourceStyle=style(styledRuns[sourceAt]),targetStyle=style(distributed[targetAt])
+      if(sourceStyle!==targetStyle)break
+      let sourceEnd=sourceAt+1
+      while(sourceEnd<styledRuns.length&&style(styledRuns[sourceEnd])===sourceStyle)sourceEnd++
+      const targetText=distributed[targetAt].text
+      const sourceWords=styledRuns.slice(sourceAt,sourceEnd).map(run=>(run.text.trim().match(/\S+/g)||[]).length)
+      const targetWordCount=(targetText.match(/\S+/g)||[]).length
+      const targetTokens=targetText.match(/\s+|\S+/g)||[]
+      const total=Math.max(1,sourceWords.reduce((sum,count)=>sum+count,0));let wordAt=0,tokenAt=0
+      for(let index=sourceAt;index<sourceEnd;index++){
+        const last=index===sourceEnd-1,remaining=targetWordCount-wordAt
+        const count=last?remaining:Math.max(0,Math.min(remaining,Math.round(targetWordCount*sourceWords[index-sourceAt]/total)))
+        let value='',taken=0
+        while(tokenAt<targetTokens.length&&(taken<count||/^\s+$/.test(targetTokens[tokenAt]))){
+          const token=targetTokens[tokenAt++];value+=token;if(!/^\s+$/.test(token))taken++
+        }
+        if(last&&tokenAt<targetTokens.length)value+=targetTokens.slice(tokenAt).join('')
+        values[index]=value;wordAt+=taken
+      }
+      sourceAt=sourceEnd;targetAt++
+    }
+    if(sourceAt===styledRuns.length&&targetAt===distributed.length){
+      let index=0
+      return inner.replace(textPattern,(_full:string,attrs:string)=>{
+        const value=values[index++]||''
+        if(!value)return ''
+        return `<w:t${attrs}${/^\s|\s$/.test(value)&&!attrs.includes('xml:space')?' xml:space="preserve"':''}>${escapeXml(value)}</w:t>`
+      })
+    }
+  }
   const sourceWeights=matches.map(match=>decodeXml(match[2]).trim().split(/\s+/).filter(Boolean).length)
   // Keep the target text's separators with their preceding word. Splitting on
   // `\s+` and joining with an ASCII space silently corrupts French U+00A0/U+202F
@@ -673,7 +741,7 @@ export function buildSemanticEpub(source: Buffer, document: SemanticDocumentV2, 
   return output.toBuffer()
 }
 
-export function buildSemanticEpubFromDocument(document: SemanticDocumentV2, title: string,language='en',authorName='Unknown',editionSeed=document.sourceHash): Buffer {
+export function buildSemanticEpubFromDocument(document: SemanticDocumentV2, title: string,language='en',authorName='Unknown',editionSeed=document.sourceHash,emphasis?:Map<string,EmphasisRun[]>): Buffer {
   assertTranslated(document)
   const zip: any = new (AdmZip as any)(undefined, { noSort: true })
   zip.addFile('mimetype', Buffer.from('application/epub+zip'))
@@ -685,7 +753,17 @@ export function buildSemanticEpubFromDocument(document: SemanticDocumentV2, titl
     chapters[chapters.length - 1].nodes.push(node)
   }
   for (const chapter of chapters) {
-    const body = chapter.nodes.map(n => n.type === 'heading' ? `<h${Math.min(6,n.headingLevel||1)}>${escapeXml(n.translatedText!)}</h${Math.min(6,n.headingLevel||1)}>` : `<p>${escapeXml(n.translatedText!)}</p>`).join('')
+    const body = chapter.nodes.map(n => {
+      const sourceRuns=emphasis?.get(n.sourceLocation)
+      const distributed=sourceRuns&&distributeEmphasis(sourceRuns,n.translatedText!)
+      const text=distributed?distributed.map(run=>{
+        let markup=escapeXml(run.text)
+        if(run.italic)markup=`<em>${markup}</em>`
+        if(run.bold)markup=`<strong>${markup}</strong>`
+        return markup
+      }).join(''):escapeXml(n.translatedText!)
+      return n.type === 'heading' ? `<h${Math.min(6,n.headingLevel||1)}>${text}</h${Math.min(6,n.headingLevel||1)}>` : `<p>${text}</p>`
+    }).join('')
     zip.addFile(`OPS/${chapter.id}.xhtml`, Buffer.from(`<html xmlns="http://www.w3.org/1999/xhtml" lang="${escapeXml(language)}" xml:lang="${escapeXml(language)}"><head><title>${escapeXml(chapter.title)}</title></head><body lang="${escapeXml(language)}">${body}</body></html>`))
   }
   const nav = `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${escapeXml(language)}" xml:lang="${escapeXml(language)}"><head><title>Contents</title></head><body lang="${escapeXml(language)}"><nav epub:type="toc" id="toc"><ol>${chapters.map(c=>`<li><a href="${c.id}.xhtml">${escapeXml(c.title)}</a></li>`).join('')}</ol></nav></body></html>`

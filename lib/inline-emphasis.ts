@@ -87,27 +87,85 @@ export function blockEmphasisRuns(inner: string, styles: Map<string, InlineStyle
 const styleKey = (run: EmphasisRun) => `${run.italic ? 'i' : ''}${run.bold ? 'b' : ''}${run.superscript ? 's' : ''}`
 
 /**
+ * Character formatting belongs to a contiguous text span, not to the arbitrary
+ * XML run boundaries used by the source editor.  Word may split one normal or
+ * italic phrase into several adjacent runs; treating those as independent
+ * allocation targets shifts the next emphasis boundary into the wrong word.
+ */
+function alignedStyleSpans(runs: EmphasisRun[]): EmphasisRun[] {
+  const spans: EmphasisRun[] = []
+  for (const run of runs) {
+    const previous = spans[spans.length - 1]
+    if (previous && styleKey(previous) === styleKey(run)) previous.text += run.text
+    else spans.push({ ...run })
+  }
+  return spans
+}
+
+function sentenceStarts(text:string):number[]{
+  const starts=[0]
+  for(const match of Array.from(text.matchAll(/[.!?…]+(?:[”"')\]]+)?\s+/g))) starts.push((match.index||0)+match[0].length)
+  if(starts[starts.length-1]!==text.length)starts.push(text.length)
+  return starts
+}
+
+function wordsBefore(text:string,offset:number):number{
+  return (text.slice(0,offset).match(/\S+/g)||[]).length
+}
+
+/**
+ * A styled sentence is an unusually strong bilingual alignment signal: prose
+ * around it may expand or contract, but its sentence boundary survives the
+ * translation.  Use that boundary before falling back to proportional spans.
+ */
+function sentenceAlignedWordRanges(spans:EmphasisRun[],translated:string):Map<number,[number,number]>{
+  const source=spans.map(run=>run.text).join('')
+  const sourceStarts=sentenceStarts(source),targetStarts=sentenceStarts(translated)
+  if(sourceStarts.length!==targetStarts.length)return new Map()
+  const ranges=new Map<number,[number,number]>();let offset=0
+  for(const [index,span] of Array.from(spans.entries())){
+    const start=offset,end=offset+span.text.length;offset=end
+    const sourceStart=sourceStarts.indexOf(start),sourceEnd=sourceStarts.indexOf(end)
+    if(sourceStart<0||sourceEnd<0)continue
+    ranges.set(index,[wordsBefore(translated,targetStarts[sourceStart]),wordsBefore(translated,targetStarts[sourceEnd])])
+  }
+  return ranges
+}
+
+/**
  * Map translated words onto the source's emphasis runs, proportionally by word count.
  * Returns undefined when the block carries no emphasis, so callers keep the plain path.
  */
 export function distributeEmphasis(runs: EmphasisRun[], translated: string): EmphasisRun[] | undefined {
   if (!runs.some(run => run.italic || run.bold || run.superscript)) return undefined
-  const words = translated.trim().split(/\s+/).filter(Boolean)
+  const spans = alignedStyleSpans(runs)
+  // Keep the target's actual separators (including French NBSP/NNBSP) with
+  // their preceding word. Rejoining a whitespace split with ASCII spaces
+  // corrupts typography before the DOCX renderer ever sees it.
+  const words = translated.trim().match(/\S+(?:\s+|$)/g) || []
   if (!words.length) return undefined
-  const weights = runs.map(run => Math.max(run.text.trim() ? run.text.trim().split(/\s+/).length : 0, 0))
+  const weights = spans.map(run => Math.max(run.text.trim() ? run.text.trim().split(/\s+/).length : 0, 0))
   const total = weights.reduce((sum, weight) => sum + weight, 0)
   if (!total) return undefined
   const output: EmphasisRun[] = []
+  const alignedRanges=sentenceAlignedWordRanges(spans,translated)
   let offset = 0
-  runs.forEach((run, index) => {
+  spans.forEach((run, index) => {
     const remaining = words.length - offset
     if (remaining <= 0) return
     const isLast = index === runs.length - 1
-    const share = isLast ? remaining : Math.min(remaining, Math.max(weights[index] ? 1 : 0, Math.round(words.length * weights[index] / total)))
+    const aligned=alignedRanges.get(index)
+    const nextAligned=Array.from(alignedRanges.entries()).find(([candidate])=>candidate>index)?.[1]
+    const share = aligned
+      ? aligned[1]-aligned[0]
+      : nextAligned
+        ? nextAligned[0]-offset
+        : isLast ? remaining : Math.min(remaining, Math.max(weights[index] ? 1 : 0, Math.round(words.length * weights[index] / total)))
+    if(aligned&&aligned[0]!==offset)throw new Error('Sentence-aligned emphasis spans are not contiguous')
     if (!share) return
     // The word split discards separators, so carry one boundary space into every
     // later run. Without it, Word concatenates differently styled words.
-    const text = `${offset > 0 ? ' ' : ''}${words.slice(offset, offset + share).join(' ')}`
+    const text = words.slice(offset, offset + share).join('')
     offset += share
     const previous = output[output.length - 1]
     // Adjacent runs sharing formatting are merged so the document keeps clean runs.
@@ -115,17 +173,17 @@ export function distributeEmphasis(runs: EmphasisRun[], translated: string): Emp
     if (previous && styleKey(previous) === styleKey(mapped)) previous.text += text
     else output.push(mapped)
   })
-  if (offset < words.length && output.length) output[output.length - 1].text += ` ${words.slice(offset).join(' ')}`
+  if (offset < words.length && output.length) output[output.length - 1].text += words.slice(offset).join('')
   if (!output.length) return undefined
 
   // Footnote markers must be placed by their literal value, not by proportional
   // word position. Proportional placement can superscript an arbitrary nearby word.
-  const sourceLength = Math.max(1, runs.reduce((sum, run) => sum + run.text.length, 0))
+  const sourceLength = Math.max(1, spans.reduce((sum, run) => sum + run.text.length, 0))
   const target = output.map(run => run.text).join('')
   let sourceOffset = 0
   let targetFloor = 0
   const intervals: Array<[number, number]> = []
-  for (const run of runs) {
+  for (const run of spans) {
     const marker = run.superscript ? run.text.trim() : ''
     if (marker) {
       const expected = Math.round((sourceOffset / sourceLength) * target.length)
