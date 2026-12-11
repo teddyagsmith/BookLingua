@@ -50,9 +50,9 @@ export function epubEmphasisByLocation(source: Buffer): Map<string, EmphasisRun[
  * italic/bold spans into its generated EPUB. */
 export function docxEmphasisByLocation(source:Buffer,document:SemanticDocumentV2):Map<string,EmphasisRun[]>{
   const zip:any=new AdmZip(source),xml=zip.getEntry('word/document.xml')?.getData().toString('utf8')||''
-  const paragraphs=Array.from(xml.matchAll(/<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g)).map(match=>{
-    const runs=Array.from(match[1].matchAll(/<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g)).map(run=>({
-      text:decodeXml(Array.from(run[1].matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g)).map(text=>text[1]).join('')),
+  const paragraphs=(Array.from(xml.matchAll(/<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g)) as RegExpMatchArray[]).map(match=>{
+    const runs=(Array.from(match[1].matchAll(/<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g)) as RegExpMatchArray[]).map(run=>({
+      text:decodeXml((Array.from(run[1].matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g)) as RegExpMatchArray[]).map(text=>text[1]).join('')),
       italic:/<w:i(?:\s[^>]*)?\/?\s*>/.test(run[1]),bold:/<w:b(?:\s[^>]*)?\/?\s*>/.test(run[1]),superscript:/<w:vertAlign\b[^>]*w:val=["']superscript["']/.test(run[1]),
     })).filter(run=>run.text)
     return {text:runs.map(run=>run.text).join(''),runs}

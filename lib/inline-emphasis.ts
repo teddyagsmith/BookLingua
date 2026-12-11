@@ -104,7 +104,7 @@ function alignedStyleSpans(runs: EmphasisRun[]): EmphasisRun[] {
 
 function sentenceStarts(text:string):number[]{
   const starts=[0]
-  for(const match of text.matchAll(/[.!?…]+(?:[”"')\]]+)?\s+/g)) starts.push((match.index||0)+match[0].length)
+  for(const match of Array.from(text.matchAll(/[.!?…]+(?:[”"')\]]+)?\s+/g))) starts.push((match.index||0)+match[0].length)
   if(starts[starts.length-1]!==text.length)starts.push(text.length)
   return starts
 }
@@ -123,7 +123,7 @@ function sentenceAlignedWordRanges(spans:EmphasisRun[],translated:string):Map<nu
   const sourceStarts=sentenceStarts(source),targetStarts=sentenceStarts(translated)
   if(sourceStarts.length!==targetStarts.length)return new Map()
   const ranges=new Map<number,[number,number]>();let offset=0
-  for(const [index,span] of spans.entries()){
+  for(const [index,span] of Array.from(spans.entries())){
     const start=offset,end=offset+span.text.length;offset=end
     const sourceStart=sourceStarts.indexOf(start),sourceEnd=sourceStarts.indexOf(end)
     if(sourceStart<0||sourceEnd<0)continue
