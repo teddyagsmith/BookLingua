@@ -156,7 +156,7 @@ export function applyBookWideReplacements(document:SemanticDocumentV2,rules:NonN
  * output from identical inputs, and without this the completed package short-circuits
  * and the customer's files never change.
  */
-export const PIPELINE_OUTPUT_VERSION = 'output-v15-epub-language-and-dropcap-gate'
+export const PIPELINE_OUTPUT_VERSION = 'output-v16-aligned-inline-emphasis'
  
  export const SEMANTIC_PROMPT_SIGNATURE = `${TRANSLATION_PROMPT_VERSION}+${EDITORIAL_PROMPT_VERSION}+${PIPELINE_OUTPUT_VERSION}`
 // Any deterministic artifact-generation change must advance this version so a
@@ -186,7 +186,9 @@ export const PIPELINE_OUTPUT_VERSION = 'output-v15-epub-language-and-dropcap-gat
 // source (no word-list false positives such as "die"), so failed builds re-run.
 // v22 adds source-aware Scots/Gaelic preservation plus deterministic dialogue
 // typography normalisation. Existing artifacts must be rebuilt, never reused.
-export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v22'
+// v23 aligns italic/bold spans to translated text spans rather than raw source
+// XML runs. Existing artifacts can have emphasis shifted onto adjacent words.
+export const SEMANTIC_BUILD_POLICY_VERSION = 'semantic-v2-epub-and-notes-v23'
 
 export function readerRegisterNarrationText(nodes:SemanticDocumentV2['nodes']):string{
   const genericLabels=/^(?:note|exercise|example|warning|tip|step|question|answer|summary|remember)$/i

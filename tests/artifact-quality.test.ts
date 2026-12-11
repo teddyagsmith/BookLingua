@@ -265,6 +265,21 @@ test('source-preserving DOCX keeps spaces around a mid-sentence emphasis run and
   assert.equal(facts.prohibitedEmptyTextRuns,0)
 })
 
+test('source-preserving DOCX aligns a sentence-length italic thought instead of italicising the preceding target word',async()=>{
+  const source=Buffer.from(await Packer.toBuffer(new Document({sections:[{children:[new Paragraph({children:[
+    new TextRun('It rumbled in her '),new TextRun('ears. '),new TextRun({text:'This cannot be happening.',italics:true}),
+  ]})]}]})))
+  const parsed=await parseSemanticDocx(source,'aligned-thought-source')
+  parsed.nodes[0].translatedText='Retumbaba en sus oídos. Esto no puede estar pasando.'
+  const zip:any=new AdmZip(await buildSemanticDocxPreservingSource(source,parsed))
+  const xml=zip.getEntry('word/document.xml')!.getData().toString('utf8')
+  const italicTexts=(Array.from(xml.matchAll(/<w:r>([\s\S]*?)<\/w:r>/g)) as RegExpMatchArray[])
+    .filter(match=>/<w:i\/?\s*>/.test(match[1]))
+    .flatMap(match=>Array.from(match[1].matchAll(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g)).map(text=>text[1]))
+  assert.ok(italicTexts.some(text=>text.includes('Esto no puede estar pasando.')))
+  assert.ok(!italicTexts.some(text=>text.includes('oídos')))
+})
+
 test('source-preserving DOCX retains French no-break punctuation from Extreme gen 2',async()=>{
   const source=Buffer.from(await Packer.toBuffer(new Document({sections:[{children:[new Paragraph({children:[
     new TextRun('Give me the glucagon, '),new TextRun({text:'Brynne said.',italics:true}),new TextRun(' Right now!'),

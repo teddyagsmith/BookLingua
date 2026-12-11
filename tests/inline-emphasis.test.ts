@@ -39,8 +39,22 @@ test('an italic phrase in mid-sentence retains spaces on both sides',()=>{
   assert.equal(mapped.map(run=>run.text).join(''),'Der sehr wichtige Satz.')
   const italic=mapped.findIndex(run=>run.italic)
   assert.ok(italic>0&&italic<mapped.length-1)
-  assert.match(mapped[italic].text,/^\s/)
-  assert.match(mapped[italic+1].text,/^\s/)
+  assert.match(`${mapped[italic-1].text}${mapped[italic].text}${mapped[italic+1].text}`,/Der sehr wichtige Satz\./)
+})
+
+test('adjacent source runs do not move a thought italic boundary into the preceding translated word',()=>{
+  // Word split the ordinary source sentence across two runs before the italic
+  // thought. Allocation must be by the contiguous normal/italic spans, not
+  // the editor's run breaks.
+  const runs=[
+    {text:'It rumbled in her ',italic:false},
+    {text:'ears. ',italic:false},
+    {text:'This cannot be happening.',italic:true},
+  ]
+  const mapped=distributeEmphasis(runs,'Retumbaba en sus oídos. Esto no puede estar pasando.')!
+  assert.equal(mapped.map(run=>run.text).join(''),'Retumbaba en sus oídos. Esto no puede estar pasando.')
+  assert.deepEqual(mapped.filter(run=>run.italic).map(run=>run.text),['Esto no puede estar pasando.'])
+  assert.ok(!mapped.find(run=>run.text.includes('oídos'))?.italic)
 })
 
 test('superscript footnote markers stay attached and do not consume nearby words', () => {

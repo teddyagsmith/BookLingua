@@ -305,6 +305,50 @@ function decodeXml(text: string): string {
 function replaceDocxParagraphText(inner: string, translated: string): string {
   const textPattern=/<w:t\b([^>]*)>([\s\S]*?)<\/w:t>/g
   const matches=Array.from(inner.matchAll(textPattern))
+  const styledRuns:EmphasisRun[]=matches.map(match=>{
+    const start=inner.lastIndexOf('<w:r',match.index),end=inner.indexOf('</w:r>',match.index)
+    const run=start>=0&&end>=0?inner.slice(start,end):''
+    return {text:decodeXml(match[2]),italic:/<w:i(?:\s[^>]*)?\/?\s*>/.test(run),bold:/<w:b(?:\s[^>]*)?\/?\s*>/.test(run)}
+  })
+  const distributed=distributeEmphasis(styledRuns,translated)
+  if(distributed){
+    // Allocate within a same-style group only.  Formatting boundaries now follow
+    // the aligned target span; Word's arbitrary source run fragmentation cannot
+    // shift italic/bold onto an adjacent translated word.
+    const style=(run:EmphasisRun)=>`${run.italic?'i':''}${run.bold?'b':''}${run.superscript?'s':''}`
+    const values=Array(matches.length).fill('') as string[]
+    let sourceAt=0,targetAt=0
+    while(sourceAt<styledRuns.length&&targetAt<distributed.length){
+      const sourceStyle=style(styledRuns[sourceAt]),targetStyle=style(distributed[targetAt])
+      if(sourceStyle!==targetStyle)break
+      let sourceEnd=sourceAt+1
+      while(sourceEnd<styledRuns.length&&style(styledRuns[sourceEnd])===sourceStyle)sourceEnd++
+      const targetText=distributed[targetAt].text
+      const sourceWords=styledRuns.slice(sourceAt,sourceEnd).map(run=>(run.text.trim().match(/\S+/g)||[]).length)
+      const targetWordCount=(targetText.match(/\S+/g)||[]).length
+      const targetTokens=targetText.match(/\s+|\S+/g)||[]
+      const total=Math.max(1,sourceWords.reduce((sum,count)=>sum+count,0));let wordAt=0,tokenAt=0
+      for(let index=sourceAt;index<sourceEnd;index++){
+        const last=index===sourceEnd-1,remaining=targetWordCount-wordAt
+        const count=last?remaining:Math.max(0,Math.min(remaining,Math.round(targetWordCount*sourceWords[index-sourceAt]/total)))
+        let value='',taken=0
+        while(tokenAt<targetTokens.length&&(taken<count||/^\s+$/.test(targetTokens[tokenAt]))){
+          const token=targetTokens[tokenAt++];value+=token;if(!/^\s+$/.test(token))taken++
+        }
+        if(last&&tokenAt<targetTokens.length)value+=targetTokens.slice(tokenAt).join('')
+        values[index]=value;wordAt+=taken
+      }
+      sourceAt=sourceEnd;targetAt++
+    }
+    if(sourceAt===styledRuns.length&&targetAt===distributed.length){
+      let index=0
+      return inner.replace(textPattern,(_full:string,attrs:string)=>{
+        const value=values[index++]||''
+        if(!value)return ''
+        return `<w:t${attrs}${/^\s|\s$/.test(value)&&!attrs.includes('xml:space')?' xml:space="preserve"':''}>${escapeXml(value)}</w:t>`
+      })
+    }
+  }
   const sourceWeights=matches.map(match=>decodeXml(match[2]).trim().split(/\s+/).filter(Boolean).length)
   // Keep the target text's separators with their preceding word. Splitting on
   // `\s+` and joining with an ASCII space silently corrupts French U+00A0/U+202F
