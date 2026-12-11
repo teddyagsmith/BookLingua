@@ -45,6 +45,30 @@ export function epubEmphasisByLocation(source: Buffer): Map<string, EmphasisRun[
   return result
 }
 
+/** Recover the aligned runs actually written to a Final DOCX, keyed back to its
+ * semantic nodes. This lets a DOCX-origin dual-format build carry the same
+ * italic/bold spans into its generated EPUB. */
+export function docxEmphasisByLocation(source:Buffer,document:SemanticDocumentV2):Map<string,EmphasisRun[]>{
+  const zip:any=new AdmZip(source),xml=zip.getEntry('word/document.xml')?.getData().toString('utf8')||''
+  const paragraphs=Array.from(xml.matchAll(/<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g)).map(match=>{
+    const runs=Array.from(match[1].matchAll(/<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g)).map(run=>({
+      text:decodeXml(Array.from(run[1].matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g)).map(text=>text[1]).join('')),
+      italic:/<w:i(?:\s[^>]*)?\/?\s*>/.test(run[1]),bold:/<w:b(?:\s[^>]*)?\/?\s*>/.test(run[1]),superscript:/<w:vertAlign\b[^>]*w:val=["']superscript["']/.test(run[1]),
+    })).filter(run=>run.text)
+    return {text:runs.map(run=>run.text).join(''),runs}
+  })
+  const normal=(value:string)=>decodeVisibleEntities(value).replace(/\s+/g,' ').trim()
+  const result=new Map<string,EmphasisRun[]>();let cursor=0
+  for(const node of document.nodes){
+    const expected=normal(node.translatedText||'')
+    while(cursor<paragraphs.length&&normal(paragraphs[cursor].text)!==expected)cursor++
+    if(cursor>=paragraphs.length)break
+    const runs=paragraphs[cursor++].runs
+    if(runs.some(run=>run.italic||run.bold||run.superscript))result.set(node.sourceLocation,runs)
+  }
+  return result
+}
+
 function nodeParagraph(node: SemanticNodeV2, text: string, runs?: TextRun[], index = 0): Paragraph {
   text = decodeVisibleEntities(text)
   if (node.type === 'heading') return new Paragraph({
@@ -717,7 +741,7 @@ export function buildSemanticEpub(source: Buffer, document: SemanticDocumentV2, 
   return output.toBuffer()
 }
 
-export function buildSemanticEpubFromDocument(document: SemanticDocumentV2, title: string,language='en',authorName='Unknown',editionSeed=document.sourceHash): Buffer {
+export function buildSemanticEpubFromDocument(document: SemanticDocumentV2, title: string,language='en',authorName='Unknown',editionSeed=document.sourceHash,emphasis?:Map<string,EmphasisRun[]>): Buffer {
   assertTranslated(document)
   const zip: any = new (AdmZip as any)(undefined, { noSort: true })
   zip.addFile('mimetype', Buffer.from('application/epub+zip'))
@@ -729,7 +753,17 @@ export function buildSemanticEpubFromDocument(document: SemanticDocumentV2, titl
     chapters[chapters.length - 1].nodes.push(node)
   }
   for (const chapter of chapters) {
-    const body = chapter.nodes.map(n => n.type === 'heading' ? `<h${Math.min(6,n.headingLevel||1)}>${escapeXml(n.translatedText!)}</h${Math.min(6,n.headingLevel||1)}>` : `<p>${escapeXml(n.translatedText!)}</p>`).join('')
+    const body = chapter.nodes.map(n => {
+      const sourceRuns=emphasis?.get(n.sourceLocation)
+      const distributed=sourceRuns&&distributeEmphasis(sourceRuns,n.translatedText!)
+      const text=distributed?distributed.map(run=>{
+        let markup=escapeXml(run.text)
+        if(run.italic)markup=`<em>${markup}</em>`
+        if(run.bold)markup=`<strong>${markup}</strong>`
+        return markup
+      }).join(''):escapeXml(n.translatedText!)
+      return n.type === 'heading' ? `<h${Math.min(6,n.headingLevel||1)}>${text}</h${Math.min(6,n.headingLevel||1)}>` : `<p>${text}</p>`
+    }).join('')
     zip.addFile(`OPS/${chapter.id}.xhtml`, Buffer.from(`<html xmlns="http://www.w3.org/1999/xhtml" lang="${escapeXml(language)}" xml:lang="${escapeXml(language)}"><head><title>${escapeXml(chapter.title)}</title></head><body lang="${escapeXml(language)}">${body}</body></html>`))
   }
   const nav = `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${escapeXml(language)}" xml:lang="${escapeXml(language)}"><head><title>Contents</title></head><body lang="${escapeXml(language)}"><nav epub:type="toc" id="toc"><ol>${chapters.map(c=>`<li><a href="${c.id}.xhtml">${escapeXml(c.title)}</a></li>`).join('')}</ol></nav></body></html>`

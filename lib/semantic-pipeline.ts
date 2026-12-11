@@ -6,7 +6,7 @@ import { SupabaseClient } from '@supabase/supabase-js'
 import { parseSemanticDocx, parseSemanticEpub, parseSemanticTxt } from './semantic-parser'
 import { evaluateSemanticEligibility, SemanticDocumentV2 } from './semantic-document'
 import { createNodeTranslationInput, nodeBatchFingerprint, NodeTranslationInput, NodeTranslationOutput, validateAndMergeNodeOutput } from './node-translation-contract'
-import { artifactDocxNodes, buildFinalSemanticDocx, buildSemanticDocx, buildSemanticEpub, buildSemanticEpubFromDocument, buildSemanticReviewDocx, consolidatedArtifactNodes, epubEmphasisByLocation, normalizeEpubImages, resolveBookAuthor } from './semantic-artifacts'
+import { artifactDocxNodes, buildFinalSemanticDocx, buildSemanticDocx, buildSemanticEpub, buildSemanticEpubFromDocument, buildSemanticReviewDocx, consolidatedArtifactNodes, docxEmphasisByLocation, epubEmphasisByLocation, normalizeEpubImages, resolveBookAuthor } from './semantic-artifacts'
 import { buildChapterMap, renderChapterMapCsv, renderChapterMapDocx } from './chapter-map'
 import { validateArtifact } from './artifact-validation-v2'
 import { storeImmutableArtifact } from './artifact-store'
@@ -488,15 +488,15 @@ export async function runSemanticPipeline(input: SemanticPipelineInput) {
   await storeValidated(input, buildId, 'review_docx', `${input.title} - ${input.language} - Review.docx`, reviewDocx, 'docx', true, undefined, sourceGluedWordBaseline)
   const bookAuthor=resolveBookAuthor(pass2,input.authorName)
   if(input.authorName?.trim()&&bookAuthor!==input.authorName.trim())throw new Error(`Author contract failed: expected ${input.authorName.trim()}, received ${bookAuthor||'(missing)'}`)
-  const finalEpub=(input.sourceFormat === 'epub' || input.dualFormat)
-    ? (input.sourceFormat === 'epub' ? buildSemanticEpub(await normalizeEpubImages(input.source), pass2, titleAuthority, input.language,bookAuthor,input.orderId) : buildSemanticEpubFromDocument(pass2, titleAuthority.effectiveValue,input.language,bookAuthor||'Unknown',input.orderId))
-    : undefined
   // The delivery contract reads the bytes the customer will open, not the pipeline's own
   // record of what it built. Everything asserted here has shipped broken at least once.
   const finalDocx = input.reusedFinalDocx?.buffer || await buildFinalSemanticDocx(input.source, pass2, titleAuthority.effectiveValue)
   if(input.reusedFinalDocx&&createHash('sha256').update(finalDocx).digest('hex')!==input.reusedFinalDocx.expectedSha256){
     throw new Error('Reused Final DOCX hash does not match the approved immutable artifact')
   }
+  const finalEpub=(input.sourceFormat === 'epub' || input.dualFormat)
+    ? (input.sourceFormat === 'epub' ? buildSemanticEpub(await normalizeEpubImages(input.source), pass2, titleAuthority, input.language,bookAuthor,input.orderId) : buildSemanticEpubFromDocument(pass2, titleAuthority.effectiveValue,input.language,bookAuthor||'Unknown',input.orderId,docxEmphasisByLocation(finalDocx,pass2)))
+    : undefined
   if(finalEpub){
     assertEpubFootnotePlacementMatchesDocx(finalEpub,finalDocx)
     await storeValidated(input, buildId, 'final_epub', `${input.title} - ${input.language} - Final.epub`, finalEpub, 'epub', true, bookAuthor, sourceGluedWordBaseline)
